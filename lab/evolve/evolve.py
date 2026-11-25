@@ -173,6 +173,7 @@ gene('tag2', needs=lambda g, e: g['enc'] == 'cv8' and g['bytehdr'])            #
 gene('hotcalls', values=HOTN, needs=lambda g, e: e.get('varcall') and not e.get('tag2'))   # far-call prefixes; none under the tag
 gene('t2hot', needs=lambda g, e: e.get('tag2'))                                # Iteration 71: with the tag (values: GENE_VALUES below)
 gene('hotinl', values=HOTINLN, needs=lambda g, e: e.get('tag2'))               # Iteration 92: designs in the tag
+gene('thumb', values=range(2))   # Iteration 742: the 32-bit ARM engine in Thumb-2 (-mthumb) - the ARM build alone (clang's cross build, the Tegra's GCC); x86 the same bytes. HELD: measured by id, never bred
 gene('t2wide', needs=lambda g, e: t2wide_on(g))                                # Iteration 95: the tag, not multi-state
 gene('rtempty', needs=lambda g, e: e.get('tag2'))                              # Iteration 101: the tag's run-time compiler
 gene('kstack', needs=lambda g, e: e.get('tag2') and not kinput_on(g))          # Iteration 116: the tag's dumps; kinput has it already
@@ -945,7 +946,7 @@ def ccflags(g):
     # noinls, gotodup and alignhot on the families that do not express them.
     e = express(g)
     if e.get('compiler'):                   # Iteration 262: clang - its -Oz for -Os, and only the flags it knows
-        return ['-Oz' if g['opt'] == 'Os' else '-' + g['opt']] + [w for k, f in CFLAGS.items() if e.get(k) and k not in GCC_ONLY for w in f.split()] + _EXTRA_CFLAGS
+        return ['-Oz' if g['opt'] == 'Os' else '-' + g['opt']] + [w for k, f in CFLAGS.items() if e.get(k) and k not in GCC_ONLY for w in f.split()] + _thumb(e) + _EXTRA_CFLAGS
     f = ['-' + g['opt']] + [w for k, f in CFLAGS.items() if e.get(k) for w in f.split()]   # a flag gene a genome lacks is off
     if e.get('gotodup'): f += ['--param', 'max-goto-duplication-insns=%d' % GOTODUPV[e['gotodup']]]   # Iteration 260
     # Iteration 407 (open item 0d): not on 32-bit ARM - there GCC places the engine's literal pools without the padding
@@ -955,7 +956,10 @@ def ccflags(g):
     if e.get('alignhot') and not ARM32: f += ['-falign-jumps=%s' % ALIGNV[e['alignhot']], '-falign-labels=%s' % ALIGNV[e['alignhot']],
                                 '-falign-functions=%s' % ALIGNV[e['alignhot']]]   # Iteration 298: a handler's entry - a computed goto's
                                 # target, or a tail engine's function - on a fetch window's start
-    return f + _EXTRA_CFLAGS
+    return f + _thumb(e) + _EXTRA_CFLAGS
+# Iteration 742 (results/drafts/thumb-742.txt): Thumb-2 in a 32-bit ARM build alone - clang's cross build is A32 by default,
+# the Tegra's GCC its own default; thumb=0 adds nothing, so every design builds as before
+_thumb = lambda e: ['-mthumb'] if e.get('thumb') and (ARM32 or arm_cross()) else []
 _EXTRA_CFLAGS = os.environ.get('EVOLVE_CFLAGS', '').split()   # Iteration 294: a measurement's -g (missmap.py) - never the evolution's
 
 # Iteration 456 (the owner; results/gene-votes.md): tail-call threading removed - tail_offenders(), build_tail() and
@@ -1092,6 +1096,8 @@ REQUIRE = []
 # opcodes only (rtloopall_on), so every front design's id stands - a genome with rtloop and fewer reads rtloop dormant.
 FROZEN = {'tail': 0, 'kstack': 0, 'tailpn': 0, 'lean': 1, 'scale': 0, 'varcall': 1, 'sharedcall': 1, 'doesfar': 1,
           'bytehdr': 1, 'rtloopall': 1}
+HELD = ('thumb',)   # Iteration 742: genes measured by id only (results/candidates-thumb-742.md) - never mutated or drawn: on x86 a
+                    # thumb=1 design is its parent's twin, so a search would breed copies
 def require(g):
     if g.get('enc') == 'cv8': g = dict(g, **FROZEN)                   # Iteration 409
     if 'tag2' in REQUIRE and g.get('enc') == 'cv8': g = dict(g, tag2=1)
@@ -1636,7 +1642,7 @@ GENE_VALUES.update({    # Iteration 276: the older genes' values, once - mutate(
 def mutate(g, rnd):
     g = canon(g); what = []
     for _ in range(rnd.choice([1, 1, 2])):
-        pool = [x for x in EXPRESSED[g['enc']] + list(CC0) if not (g['enc'] == 'cv8' and x in FROZEN)] + ['enc'] * (1 if rnd.random() < 0.2 else 0)   # 409: not FROZEN's; 590: CV8's, as require()
+        pool = [x for x in EXPRESSED[g['enc']] + list(CC0) if not (g['enc'] == 'cv8' and x in FROZEN) and x not in HELD] + ['enc'] * (1 if rnd.random() < 0.2 else 0)   # 409: not FROZEN's; 590: CV8's, as require(); 742: not HELD's
         if 'nojit' in REQUIRE: pool = [x for x in pool if not x.startswith('jit')]   # 602: the JIT's genes dormant in every design - a mutation there repeats its parent
         k = rnd.choice(pool)
         if k in SLOW_GENES and rnd.random() < 0.9: k = rnd.choice([x for x in pool if x not in SLOW_GENES])   # Iteration 197
@@ -2241,6 +2247,7 @@ def random_genome(rnd):
     pairs from the founders' fixed pool (no profiling per draw)."""
     g = dict(HUMAN['s6-cv8b']); g['enc'] = rnd.choice(FAMILIES)
     for k in list(EXPRESSED[g['enc']]) + list(CC0):
+        if k in HELD: continue                     # Iteration 742: measured by id only, off here
         v = g.get(k, CC0.get(k))
         if k in GENE_VALUES and len(GENE_VALUES[k][0]) > 2: g[k] = rnd.choice(GENE_VALUES[k][0])   # Iteration 276: the gene table
         elif k == 'spec': g[k] = [x for x in SPECS if rnd.random() < 0.5]
