@@ -507,9 +507,14 @@ static inline UNS64 bf_walk(UNS64 a, UNS64 nb) {    /* THREAD-FIND: the nfa whos
 #include <signal.h>
 #endif
 #define PAGE 4096
-static UNS8 stackmem[RSTACK_BYTES + DSTACK_BYTES] __attribute__((aligned(PAGE)));   /* the stacks' own chunk */
+/* Iteration 738, the data layout's step 2: the return stack's region STK_PAD bytes past its RSTACK_BYTES (1 KB more
+ * return stack), so the chunk ends that far into a page - engine/data-layout.ld lays the small variables right after
+ * it: the return stack's top on a page the run writes anyway. Its floor and the guards stay on page boundaries; only
+ * constants change (x86: no byte; 32-bit ARM: +4, the end is no longer one immediate - results/drafts/data-layout2-738.txt). */
+#define STK_PAD 1024
+static UNS8 stackmem[RSTACK_BYTES + STK_PAD + DSTACK_BYTES] __attribute__((aligned(PAGE)));   /* the stacks' own chunk */
 static UNS8 *mem;                                                  /* the dictionary: mmap'd at load */
-#define STK_END ((UNS64)(uintptr_t)stackmem + RSTACK_BYTES + DSTACK_BYTES)
+#define STK_END ((UNS64)(uintptr_t)stackmem + RSTACK_BYTES + STK_PAD + DSTACK_BYTES)
 #else
 #if GUARD
 #include <sys/mman.h>
@@ -520,6 +525,7 @@ static UNS8 mem[MEMSIZE + CELL_BYTES - 1] __attribute__((aligned(PAGE), section(
 static UNS8 mem[MEMSIZE + CELL_BYTES - 1] __attribute__((section(".bss.mem_dict")));
 #endif
 #define STK_END ((UNS64)(uintptr_t)base + MEMSIZE)
+#define STK_PAD 0
 #endif
 
 /*
@@ -716,8 +722,8 @@ static void guard_trap(int sig, siginfo_t *si, void *uc) {
  *  The two guard pages come out of the data stack, so the stacks stay
  *  where they were and only the usable data depth shrinks by 8 KB. */
 static void install_guards(UNS8 *b) {
-    UNS64 dfloor = STK_END - RSTACK_BYTES - DSTACK_BYTES;   /* the stacks' top: their own chunk with STACKSEP */
-    UNS64 rfloor = STK_END - RSTACK_BYTES;
+    UNS64 dfloor = STK_END - RSTACK_BYTES - STK_PAD - DSTACK_BYTES;   /* the stacks' top: their own chunk with STACKSEP */
+    UNS64 rfloor = STK_END - RSTACK_BYTES - STK_PAD;
     (void)b;
     struct sigaction sa;
     stack_t ss;
@@ -750,6 +756,22 @@ static void fault_trap(int sig) {
     write_str(2, "relf: segmentation fault\n");
     exit(70);
 }
+#if X_JIT
+/*  Iteration 739 (priced: results/drafts/jit-guard-739.txt; queued at 743): the JIT's code checks neither stack - a runaway push ran
+ *  down through the whole engine (one RWE segment, this handler included) and native recursion left the handler no
+ *  stack: 139, nothing said, the output lost. One unreadable page at the data stack's floor (the interpreter's bound
+ *  a page above it, so it still names the overflow) and the handler on a stack of its own - the guard gene's two
+ *  essentials, without its second page, its messages or its unchecked pushes.  */
+#include <sys/mman.h>
+#include <signal.h>
+static char g_altstack[16384];   /* .bss.big's (engine/data-layout.ld) */
+static void jit_guard(void) {
+    stack_t ss;
+    ss.ss_sp = g_altstack; ss.ss_size = sizeof g_altstack; ss.ss_flags = 0;
+    sigaltstack(&ss, (stack_t *)0);
+    mprotect((void *)(uintptr_t)(STK_END - RSTACK_BYTES - STK_PAD - DSTACK_BYTES), PAGE, PROT_NONE);   /* the data stack's floor (STK_PAD: step 2) */
+}
+#endif
 #if RTLIB
 /*  Without the C library (engine/rt-linux-*.c): the runtime's rt_fault fills the
  *  kernel's struct itself - sigaction's general conversion cost ~300 bytes.  */
@@ -761,7 +783,11 @@ static void install_fault_trap(void) {
     struct sigaction sa;
     sa.sa_handler = fault_trap;
     sigemptyset(&sa.sa_mask);
+#if X_JIT
+    sa.sa_flags = SA_ONSTACK;   /* 743: a JIT design's handler on its own stack (jit_guard) */
+#else
     sa.sa_flags = 0;
+#endif
     sigaction(SIGSEGV, &sa, (struct sigaction *)0);
     sigaction(SIGBUS, &sa, (struct sigaction *)0);
 }
@@ -2861,18 +2887,21 @@ int main(int argc, char **argv) {
      *  TWO cells of slack, not one: with TOS caching dsp sits one cell
      *  ABOVE the logical top, so with one cell the empty stack would
      *  put dsp exactly on the guard and any NOS read would trap. */
-    g_dsp = STK_END - RSTACK_BYTES - PAGE - 2 * CELL_BYTES
+    g_dsp = STK_END - RSTACK_BYTES - STK_PAD - PAGE - 2 * CELL_BYTES
             - 64 * CELL_BYTES - DSKEW;   /* Iteration 119: slack for a shallow underflow -
                                     ?STACK reports it after the word, as without
                                     the guard ("Stack error DROP"); only a
                                     runaway one reaches the guard page */
 #else
     install_fault_trap();
-    g_dsp = STK_END - RSTACK_BYTES - CELL_BYTES - DSKEW;
+#if X_JIT
+    jit_guard();
 #endif
-    g_rp_limit  = STK_END - RSTACK_BYTES;
-    g_dsp_limit = STK_END - RSTACK_BYTES - DSTACK_BYTES
-#if GUARD
+    g_dsp = STK_END - RSTACK_BYTES - STK_PAD - CELL_BYTES - DSKEW;
+#endif
+    g_rp_limit  = STK_END - RSTACK_BYTES - STK_PAD;
+    g_dsp_limit = STK_END - RSTACK_BYTES - STK_PAD - DSTACK_BYTES
+#if GUARD || X_JIT
                   + PAGE
 #endif
                   ;

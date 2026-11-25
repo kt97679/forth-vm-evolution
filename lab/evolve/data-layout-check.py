@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """lab/evolve/data-layout-check.py MAP [MAP ...] | --self-test - engine/data-layout.ld checked on a link map (ld -Map; Iteration 734):
 each of .bss.hot, .bss.tab, .bss and .bss.big with its members (name, size), and a FAULT for a member of 4 KB or more
-outside .bss.big (t_obuf and heads excepted: .bss.tab's end, by design) or one of 512 B or more in .bss.hot (a name engine/data-layout.ld's lists missed). Exit 1 on a fault.
+outside .bss.big (t_obuf and heads excepted: .bss.tab's end, by design; stackmem, .bss.hot's first - 738) or one of 512 B or more in .bss.hot (a name engine/data-layout.ld's lists missed). Exit 1 on a fault.
 --self-test: two roles built by the lab with a map, checked (run-tests)."""
 import os, re, shutil, sys, tempfile
 
@@ -53,7 +53,7 @@ for path in maps:
         ms = sorted(mem[k], key=lambda x: -x[1])
         print('  %-9s %7d B  %3d members: %s' % (k, size.get(k, 0), len(ms), ', '.join('%s %d' % (n[5:] or n, s) for n, s in ms[:12]) + (' ...' if len(ms) > 12 else '')))
         for n, s in ms:
-            if (k != '.bss.big' and s >= 4096 and not (k == '.bss.tab' and re.search(r'(^|\.)(t_obuf|heads)(\.\d+)?$', n[5:]))) or (k == '.bss.hot' and s >= 512):
+            if (k != '.bss.big' and s >= 4096 and not (k == '.bss.tab' and re.search(r'(^|\.)(t_obuf|heads)(\.\d+)?$', n[5:])) and not (k == '.bss.hot' and n[5:] == 'stackmem')) or (k == '.bss.hot' and s >= 512 and n[5:] != 'stackmem'):   # 738: the stacks' chunk first in .bss.hot, by design
                 print('  FAULT     %s (%d B) in %s - engine/data-layout.ld names it nowhere it belongs' % (n, s, k)); bad += 1
 if 'tmp' in dir(): shutil.rmtree(tmp, ignore_errors=True)
 print('data-layout-check: %s' % ('PASS - %d links, every buffer of 4 KB or more in .bss.big' % len(maps) if not bad else 'FAILED - %d' % bad))
