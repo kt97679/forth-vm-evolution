@@ -17,7 +17,9 @@
 # forth-vm-evolution-chain-*_tar.gz in /mnt/user-data/uploads. OUT=/tmp/followup, DEST=results - the rehearsal's another
 # (results/drafts/followup-rehearsal-615.sh: 611's readings made into an archive, every output against 611's). About a
 # minute, as the build user. A chain's measure-ids packs (713) go into the list first (lab/evolve/ids-records.py: C
-# rewritten), and pool-sizes.py's findings into the summary. The judgment stays in the chat: the roles (the owner's trades - 611),
+# rewritten; IDS_SIZES=keep or laptop when the list was made before a change that moved bytes on purpose - ids-records.py
+# --sizes, 750), and pool-sizes.py's findings into the summary. A chain paused and resumed (next-run.sh pause, 750) is one
+# chain and one archive: its pauses are listed in the summary. The judgment stays in the chat: the roles (the owner's trades - 611),
 # results/followup-roles-seedN.md, the package and designs/ when a role changes (pack-designs.py, export-designs.py).
 set -u
 N=${1:?N}; I=${2:?ITERATION}; ROLES=${3:?ROLES}
@@ -40,6 +42,7 @@ echo "the chain at $(cat "$H/head" 2>/dev/null): $(grep -o 'experiment loadtest.
 echo "the laptop: $(grep -c 'this step DONE' "$H/chain.log") steps done, $(ls "$O"/*-loadtest-*/pack/loadtest.md 2>/dev/null | wc -l) loadtest packs"
 grep -h -E 'skipp|deadline|not started|FAIL|STOP|crash|Traceback' "$H/chain.log" | sed 's/^next-run: /  /' | cut -c1-200 | head -n 8
 grep -h 'sessions measured' "$H/chain.log" | sed 's/^next-run: /  /'
+grep -h -E '^(paused|resumed)' "$H/steps" 2> /dev/null | sed 's/^/  /' | cut -c1-200   # 750: a chain paused and resumed
 python3 lab/evolve/remote-load.py "$H/remote" 2>/dev/null | sed 's/^/  /' | cut -c1-260   # 633: another load on a host (630)
 for p in "$O"/*-pool-sizes-*/pack/pool-sizes.md; do [ -f "$p" ] || continue   # 713: a design pool-sizes.py names needs measuring
   echo "pool-sizes.py: $(grep -c '^{"' "$p") below its threshold - $(grep -E '^(JIT|built)' "$p" | tr '\n' ' ' | cut -c1-200)"
@@ -53,7 +56,7 @@ if [ -n "$w" ]; then                                                          # 
 fi
 m=$(ls "$O"/*-measure-ids-*/pack/measure-ids.md 2>/dev/null | sort)            # 713: the laptop's sizes and memory into the list
 if [ -n "$m" ]; then                                                           # (oldest first: a design read more than once -
-  python3 lab/evolve/ids-records.py "$C" $m > "$O/ids-records.log" 2>&1 \
+  python3 lab/evolve/ids-records.py ${IDS_SIZES:+--sizes "$IDS_SIZES"} "$C" $m > "$O/ids-records.log" 2>&1 \
       || die "ids-records.py ($O/ids-records.log)"                             # the median memory); C rewritten
   echo "the list's records from $(echo "$m" | wc -l) measure-ids pack(s): $(tail -n 1 "$O/ids-records.log")" >> "$S"
 fi

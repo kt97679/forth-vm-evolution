@@ -7,7 +7,7 @@ runner-protocol.md). next-run.sh starts a chain - every step of a NEXT-RUN line,
         line        the chain's line, as next-run.sh read it
         head        the commit it runs
         sid         the session: every process of the chain is in it
-        status      running | stopping | done | failed | stopped | interrupted
+        status      running | stopping | pausing | paused | done | failed | stopped | interrupted
         steps       a line a step: ok, FAILED or skipped, and its pack
         chain.log   everything the chain printed - the one log
         packs/      each step's pack, and the logs of a step that failed
@@ -21,6 +21,13 @@ and the owner's commands read it (next-run.sh passes them here):
                                         only: Ctrl-C stops the watching, not the chain
     sh lab/evolve/next-run.sh stop      the chain's whole session ended (TERM, then KILL
                                         after 60 s) - and the archive made all the same
+    sh lab/evolve/next-run.sh pause     (Iteration 750) the laptop's part ended, the remote
+                                        lines left running and nothing packed: the next
+                                        start of the same bundle and line goes on in the same
+                                        chain - the steps done kept, the one cut short run
+                                        again - and the one archive comes at its end. stop
+                                        on a paused chain packs it (the remotes' finished
+                                        sessions gathered, the rest ended)
 
 next-run.sh itself uses:
 
@@ -30,11 +37,18 @@ next-run.sh itself uses:
     chainctl.py ticker PID [UNTIL]      a progress line every 5 minutes while PID lives:
                                         the generation, designs measured, the front
     chainctl.py recover RUNS REPO       before a start: a chain that ended without finishing
-                                        (a crash, the power) archived as interrupted; stale
-                                        .partial files removed; root-owned files in REPO
+                                        (a crash, the power) archived as interrupted - or, an
+                                        experiments' chain (750), kept as paused, to resume;
+                                        stale .partial files removed; root-owned files in REPO
                                         listed (exit 3), for next-run.sh to give back
+    chainctl.py resume RUNS HEAD LINE   (750) the newest chain paused at HEAD with LINE: made
+                                        running again, its directory and the steps not done
+                                        printed (two lines), exit 0; paused at another commit
+                                        or line: packed as stopped, exit 1; none paused: exit 1
+    chainctl.py finish CHAIN            (750) a resumed chain with every step done: packed
+                                        (done, or done-some-failed), the remotes waited for
 """
-import fnmatch, os, shutil, signal, socket, subprocess, sys, tarfile, time
+import fnmatch, glob, os, shutil, signal, socket, subprocess, sys, tarfile, time
 
 STEP_PREFIX = 'next-run: '
 
@@ -66,16 +80,47 @@ def members(chain):
     """The chain's processes: [(pid, args)] in its session - none, if it has ended."""
     sid = read(chain, 'sid')
     if not sid.isdigit(): return []
-    try: out = subprocess.run(['ps', '-e', '-o', 'sid=,pid=,args='], capture_output=True, text=True).stdout
+    try: out = subprocess.run(['ps', '-e', '-o', 'sid=,pid=,stat=,args='], capture_output=True, text=True).stdout
     except OSError: return []
     me = os.getpid(); procs = []
-    for line in out.splitlines():
-        f = line.split(None, 2)
-        if len(f) >= 2 and f[0] == sid and int(f[1]) != me: procs.append((int(f[1]), f[2] if len(f) > 2 else ''))
+    for line in out.splitlines():                       # 750: a zombie is no process of the chain's (killed, not yet reaped)
+        f = line.split(None, 3)
+        if len(f) >= 3 and f[0] == sid and int(f[1]) != me and not f[2].startswith('Z'): procs.append((int(f[1]), f[3] if len(f) > 3 else ''))
     return procs
 
 
 def alive(chain): return bool(members(chain))
+
+
+# ---- Iteration 750: pause and resume (the owner: "I may need to interrupt the laptop run - ensure there is logic to resume")
+
+def line_steps(chain):
+    """The chain's line, step by step ("A then B then C")."""
+    return [x.strip() for x in read(chain, 'line').split(' then ') if x.strip()]
+
+
+def experiments_only(chain):
+    """Only a chain of experiments resumes so - a seed run resumes from its database (next-run.sh's MODE=resume)."""
+    st = line_steps(chain)
+    return bool(st) and all(x.split()[0] in ('experiment', 'compare') for x in st)
+
+
+def steps_done(chain):
+    """The line's steps finished, ok or FAILED, as the steps file records them (one line a step: "ok lab/evolve/TOOL ..."
+    or "FAILED lab/evolve/TOOL ..."); a step cut short by a pause or a crash has none, and runs again."""
+    return sum(1 for l in read(chain, 'steps').splitlines() if l.startswith(('ok lab/evolve/', 'FAILED lab/evolve/')))
+
+
+def remaining(chain):
+    return line_steps(chain)[steps_done(chain):]
+
+
+def resumable(chain):
+    return experiments_only(chain) and not read(chain, 'archive')
+
+
+def note_step(chain, text):
+    with open(os.path.join(chain, 'steps'), 'a') as f: f.write(text.rstrip('\n') + '\n')
 
 
 def last_lines(path, n):
@@ -120,7 +165,12 @@ def cmd_status(runs):
         print('  follow it: sh lab/evolve/next-run.sh monitor   end it: sh lab/evolve/next-run.sh stop')
     else:
         a = read(c, 'archive')
-        if st in ('running', 'stopping'):
+        if st == 'paused':
+            print('  paused - %d of %d steps done; resume: sh lab/evolve/next-run.sh (the same bundle); end it and pack it: '
+                  'sh lab/evolve/next-run.sh stop' % (steps_done(c), len(line_steps(c))))
+        elif st in ('running', 'stopping', 'pausing') and resumable(c):
+            print('  it ended without finishing (status %s) - the next start resumes it, or: sh lab/evolve/next-run.sh stop' % st)
+        elif st in ('running', 'stopping'):
             print('  ' + unfinished(c))
         elif a: print('  send: %s' % a)
     return 0
@@ -157,6 +207,9 @@ def cmd_monitor(runs):
 
 def cmd_stop(runs):
     cs = chains(runs)
+    if cs and state(cs[-1]) == 'paused':                      # 750: a paused chain ended and packed
+        c = cs[-1]; print('stopping the paused chain %s: %s' % (os.path.basename(c), read(c, 'line')))
+        remote('stop', c); pack(c, 'stopped'); print('  stopped; send %s' % read(c, 'archive')); return 0
     if not cs or not alive(cs[-1]):
         print('no chain is running here'); return 0
     c = cs[-1]
@@ -176,6 +229,78 @@ def cmd_stop(runs):
     if not read(c, 'archive') or state(c) == 'stopping':
         pack(c, 'stopped')
     print('  stopped; send %s' % read(c, 'archive'))
+    return 0
+
+
+def cmd_pause(runs):
+    cs = chains(runs)
+    if cs and state(cs[-1]) == 'paused':
+        print('chain %s is paused already - resume: sh lab/evolve/next-run.sh; end it: sh lab/evolve/next-run.sh stop' % os.path.basename(cs[-1]))
+        return 0
+    if not cs or not alive(cs[-1]):
+        print('no chain is running here'); return 0
+    c = cs[-1]
+    if not experiments_only(c):
+        print('chain %s runs a seed - pause is for a chain of experiments; stop it instead (a seed run resumes from its '
+              'database at the next start of the same seed)' % os.path.basename(c)); return 1
+    write(c, 'status', 'pausing\n' + '\n'.join(read(c, 'status').splitlines()[1:]))
+    print('pausing chain %s: %s' % (os.path.basename(c), read(c, 'line')))
+    lp = read(c, 'remote/launch.pid'); t = time.time()       # the remote lines being copied and started: let them start
+    while lp.isdigit() and os.path.exists('/proc/' + lp) and time.time() - t < int(os.environ.get('PAUSE_WAIT', '600')):
+        time.sleep(2)
+    for sig, wait in ((signal.SIGTERM, 60), (signal.SIGKILL, 10)):
+        procs = members(c)
+        if not procs: break
+        for pid, a in procs:
+            try: os.kill(pid, sig)
+            except OSError: pass
+        t = time.time()
+        while time.time() - t < wait and members(c): time.sleep(1)
+    left = members(c)
+    if left: print('  still alive after KILL: %s' % ', '.join(str(p) for p, a in left))
+    write(c, 'paused-at', '%d' % time.time())
+    write(c, 'status', 'paused\n' + '\n'.join(read(c, 'status').splitlines()[1:]))
+    done, n = steps_done(c), len(line_steps(c))
+    note_step(c, 'paused: %s UTC - %d of %d steps done%s' % (time.strftime('%Y-%m-%d %H:%M', time.gmtime()), done, n,
+              ', the step cut short runs again' if done < n else ''))
+    lines = [os.path.basename(os.path.dirname(u)) for u in sorted(glob.glob(os.path.join(c, 'remote', '*', 'until')))]
+    print('  paused - %d of %d steps done; %s' % (done, n, ('the remote lines left running: %s' % ', '.join(lines)) if lines
+          else 'no remote line had started (they start at the resume)'))
+    print('  resume: sh lab/evolve/next-run.sh   (the same bundle; the chain goes on where it stopped)')
+    print('  or end it and pack it: sh lab/evolve/next-run.sh stop')
+    return 0
+
+
+def cmd_resume(runs, head, line):
+    cs = chains(runs)
+    if not cs or state(cs[-1]) != 'paused': return 1
+    c = cs[-1]
+    if read(c, 'head') != head or read(c, 'line') != line.strip():
+        sys.stderr.write('next-run: chain %s was paused at %s with "%s" - this start is %s with "%s": not a resume. '
+                         'The paused chain packed as stopped, its remote lines ended:\n' % (os.path.basename(c), read(c, 'head'),
+                         read(c, 'line'), head, line.strip()))
+        remote('stop', c); a = pack(c, 'stopped')
+        sys.stderr.write('next-run:     %s - send it with the next one\n' % a)
+        return 1
+    rest = remaining(c); now = time.time()
+    try: p = float(read(c, 'paused-at') or now)
+    except ValueError: p = now
+    tot = int(float(read(c, 'paused-seconds') or 0)) + max(0, int(now - p))
+    write(c, 'paused-seconds', '%d' % tot)                     # repeat-fits.sh: the laptop's window moved by the pauses
+    try: os.remove(os.path.join(c, 'paused-at'))
+    except OSError: pass
+    note_step(c, 'resumed: %s UTC after %d min paused (%d in all) - %d of %d steps done, %s' % (
+        time.strftime('%Y-%m-%d %H:%M', time.gmtime()), (now - p) / 60, tot / 60, steps_done(c), len(line_steps(c)),
+        ('%d to go' % len(rest)) if rest else 'only the pack to make'))
+    write(c, 'sid', ''); write(c, 'status', 'running')
+    print(c); print(' then '.join(rest))
+    return 0
+
+
+def cmd_finish(chain):
+    st = 'done-some-failed' if any(l.startswith('FAILED') for l in read(chain, 'steps').splitlines()) else 'done'
+    print('next-run: every step of the chain done before the pause - packed now (%s), the remote lines waited for' % st)
+    a = pack(chain, st); print('next-run: send %s' % a)
     return 0
 
 
@@ -295,7 +420,18 @@ def cmd_ticker(pid, until, every=300):
 def cmd_recover(runs, repo):
     code = 0
     for c in chains(runs):
-        if state(c) in ('running', 'stopping') and not alive(c):
+        if state(c) in ('running', 'pausing') and not alive(c) and resumable(c):   # 750: kept, to resume
+            try: t = os.path.getmtime(os.path.join(c, 'chain.log'))
+            except OSError: t = time.time()
+            write(c, 'paused-at', '%d' % t)
+            write(c, 'status', 'paused\n' + '\n'.join(read(c, 'status').splitlines()[1:]))
+            note_step(c, 'paused: %s UTC - it ended without finishing (a crash or the power?), %d of %d steps done' % (
+                time.strftime('%Y-%m-%d %H:%M', time.gmtime(t)), steps_done(c), len(line_steps(c))))
+            print('next-run: chain %s (%s) ended without finishing - a crash or the power? Kept as paused: the same bundle\'s '
+                  'start goes on with it (%d of %d steps done); sh lab/evolve/next-run.sh stop packs it instead' % (
+                  os.path.basename(c), read(c, 'line'), steps_done(c), len(line_steps(c))))
+            continue
+        if state(c) in ('running', 'stopping', 'pausing') and not alive(c):
             a = pack(c, 'interrupted')
             print('next-run: chain %s (%s) ended without finishing - a crash or the power? Its logs and packs, '
                   'archived: %s' % (os.path.basename(c), read(c, 'line'), a))
@@ -318,6 +454,9 @@ def main(a):
     if len(a) >= 2 and a[0] == 'status': return cmd_status(a[1])
     if len(a) >= 2 and a[0] == 'monitor': return cmd_monitor(a[1])
     if len(a) >= 2 and a[0] == 'stop': return cmd_stop(a[1])
+    if len(a) >= 2 and a[0] == 'pause': return cmd_pause(a[1])
+    if len(a) >= 4 and a[0] == 'resume': return cmd_resume(a[1], a[2], a[3])
+    if len(a) >= 2 and a[0] == 'finish': return cmd_finish(a[1])
     if len(a) >= 3 and a[0] == 'pack': return cmd_pack(a[1], a[2])
     if len(a) >= 2 and a[0] == 'ticker': return cmd_ticker(int(a[1]), int(a[2]) if len(a) > 2 else 0)
     if len(a) >= 3 and a[0] == 'recover': return cmd_recover(a[1], a[2])

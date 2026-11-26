@@ -22,6 +22,10 @@
 #     sh lab/evolve/next-run.sh status  # where the chain is - its step, its progress
 #     sh lab/evolve/next-run.sh monitor # its one log, followed until it ends (read only)
 #     sh lab/evolve/next-run.sh stop    # the chain ended - and its archive made all the same
+#     sh lab/evolve/next-run.sh pause   # (750) the laptop's part ended, the remote lines left running, nothing
+#                                       # packed; the next start (the same bundle, the same line) goes on in the
+#                                       # same chain: the steps done kept, the one cut short run again. A crash or
+#                                       # the power is a pause too, for a chain of experiments (chainctl.py recover)
 #
 # Iteration 313: every step of a line ("A then B") is one chain - one session, one
 # log, and at the end one archive in RUNS, forth-vm-evolution-chain-*.tar.gz, with
@@ -59,7 +63,7 @@ JOBS=${JOBS:-4}; UNTIL=                 # Iteration 99: four workers, each on it
 # Iteration 313: the chain's commands (lab/evolve/chainctl.py) - where it is, its one log
 # followed, or the chain ended and still packed. Nothing pulled, nothing started.
 case "${1:-}" in
-    status|monitor|stop) exec python3 "$REPO/lab/evolve/chainctl.py" "$1" "$RUNS" ;;
+    status|monitor|stop|pause) exec python3 "$REPO/lab/evolve/chainctl.py" "$1" "$RUNS" ;;
 esac
 
 # Iteration 79: the archived databases, oldest first by their archive name
@@ -172,7 +176,7 @@ then_next() {   # the second half of "A then B": the lock released, the mode dec
 unpacked() {
     trap - EXIT
     [ -n "$CHAIN" ] || exit 1
-    [ "$(sed 1q "$CHAIN/status" 2>/dev/null)" != stopping ] || exit 1
+    case "$(sed 1q "$CHAIN/status" 2>/dev/null)" in stopping|pausing) exit 1 ;; esac   # 750: paused - the resume goes on
     echo "FAILED after the step's pack: next-run.sh ended before the chain's next move (chain.log)" >> "$CHAIN/steps" || true
     python3 "$REPO/lab/evolve/chainctl.py" pack "$CHAIN" done-some-failed; exit 1
 }
@@ -290,6 +294,20 @@ fi
 
 # ---- 2. fresh or resumed - decided here, where it can be seen - then detach
 if [ -z "${NEXT_RUN_DETACHED:-}" ]; then
+    # Iteration 750: a paused chain of this commit and this line (chainctl.py pause, or a crash kept by recover) goes on
+    # in its own directory - the steps done kept, the rest run, the remote lines left as they were - and packs once, at
+    # its end. Paused at another commit or line: packed as stopped there, and this line starts afresh.
+    if [ -z "${NEXT_RUN_CHAIN:-}" ] && r_=$(python3 lab/evolve/chainctl.py resume "$RUNS" "$HEAD" "$*${THEN:+ then $THEN}"); then
+        c_=$(printf '%s\n' "$r_" | sed -n 1p); rest_=$(printf '%s\n' "$r_" | sed -n 2p)
+        ck_=; [ -s "$c_/checked/tests.log" ] && [ -s "$c_/checked/validate.log" ] && [ -s "$c_/checked/jail.log" ] && ck_=$HEAD:$c_/checked
+        if [ -z "$rest_" ]; then
+            say "resuming $(basename "$c_"): every step was done - only its pack to make, the remote lines waited for"
+            setsid nohup python3 lab/evolve/chainctl.py finish "$c_" >> "$c_/chain.log" 2>&1 < /dev/null &
+            echo $! > "$c_/sid"; echo "    sh lab/evolve/next-run.sh status   (or monitor)"; exit 0
+        fi
+        say "resuming $(basename "$c_") - $(grep -c -e '^ok lab/evolve/' -e '^FAILED lab/evolve/' "$c_/steps") of its steps done; next: $rest_"
+        NEXT_RUN_PULLED=1 NEXT_RUN_CHAIN=$c_ NEXT_RUN_CHECKED=$ck_ exec sh "$REPO/lab/evolve/next-run.sh" $rest_
+    fi
     if [ "$KIND" = experiment ]; then MODE=experiment
     elif [ -f "$STATE" ] && [ "$(cat "$STATE")" = "$WANT" ]; then MODE=resume; else MODE=fresh; fi
     mkdir -p "$RUN"
@@ -376,6 +394,7 @@ fi
 # tarballs past the newest eight (tools/clean-runs.sh says what and why).
 # Under this lock; a failure never stops the run.
 RUNS="$RUNS" sh tools/clean-runs.sh --held 2>&1 | while read -r l; do say "$l"; done || true
+mkdir -p "$RUN"    # 750: a finished chain at this commit holds packs of this name - clean-runs.sh took the directory made above
 running && die "an evolution is running already - let it finish"
 step() { echo; echo "== $(date -u +%H:%M:%S) $*"; }
 # Iteration 313: a step that fails is recorded, its logs kept in the chain. A measurement's
@@ -384,6 +403,9 @@ step() { echo; echo "== $(date -u +%H:%M:%S) $*"; }
 # the chain is packed - the one archive, whatever happened.
 failed() {
     trap - EXIT
+    [ -z "$CHAIN" ] || [ "$(sed 1q "$CHAIN/status" 2>/dev/null)" != pausing ] || {   # 750: a pause, not a failure - the
+        echo; echo "next-run: paused in the step above - it runs again at the resume"   # step cut short, run again then
+        echo "paused in: $WANT" >> "$CHAIN/steps"; exit 1; }
     echo; echo "next-run: FAILED in the step above"
     [ -n "$CHAIN" ] || exit 1
     F=$CHAIN/packs/failed-${NAME:-seed$SEED}-$(date -u +%H%M%S); mkdir -p "$F"

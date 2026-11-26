@@ -51,7 +51,7 @@ fi
 in_finished_chain() {   # Iteration 549: a running chain's later steps copy its first step's logs from that step's
     for p in chain-*/packs/forth-vm-evolution-"$1"-*.tar.gz; do    # directory - seed 74's experiments failed so
         [ -f "$p" ] || continue
-        case $(head -n 1 "${p%%/packs/*}/status" 2>/dev/null || true) in running|stopping|'') continue ;; esac
+        case $(head -n 1 "${p%%/packs/*}/status" 2>/dev/null || true) in running|stopping|pausing|paused|'') continue ;; esac
         return 0
     done
     return 1
@@ -74,7 +74,7 @@ ls forth-vm-evolution-*.tar.gz 2>/dev/null | grep -v -e '^forth-vm-evolution-cha
 for c in chain-*/; do
     [ -d "$c" ] || continue; c=${c%/}
     st=$(head -n 1 "$c/status" 2>/dev/null || true)
-    case $st in running|stopping|'') continue ;; esac
+    case $st in running|stopping|pausing|paused|'') continue ;; esac   # 750: a paused chain resumes with them
     ls -d "$c"/remote/repo.bundle "$c"/remote/*/bins.tar.gz 2>/dev/null >> "$LIST" || true
 done
 G=$(mktemp)
