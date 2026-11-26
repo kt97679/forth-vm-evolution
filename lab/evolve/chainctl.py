@@ -45,6 +45,8 @@ next-run.sh itself uses:
                                         running again, its directory and the steps not done
                                         printed (two lines), exit 0; paused at another commit
                                         or line: packed as stopped, exit 1; none paused: exit 1
+    chainctl.py paused RUNS             (751) exit 0 when the newest chain is paused - next-run.sh
+                                        then resumes it at its own commit, pulling nothing
     chainctl.py finish CHAIN            (750) a resumed chain with every step done: packed
                                         (done, or done-some-failed), the remotes waited for
 """
@@ -455,6 +457,8 @@ def main(a):
     if len(a) >= 2 and a[0] == 'monitor': return cmd_monitor(a[1])
     if len(a) >= 2 and a[0] == 'stop': return cmd_stop(a[1])
     if len(a) >= 2 and a[0] == 'pause': return cmd_pause(a[1])
+    if len(a) >= 2 and a[0] == 'paused':                    # 751: next-run.sh pulls nothing while a chain is paused
+        cs = chains(a[1]); return 0 if cs and state(cs[-1]) == 'paused' else 1
     if len(a) >= 4 and a[0] == 'resume': return cmd_resume(a[1], a[2], a[3])
     if len(a) >= 2 and a[0] == 'finish': return cmd_finish(a[1])
     if len(a) >= 3 and a[0] == 'pack': return cmd_pack(a[1], a[2])

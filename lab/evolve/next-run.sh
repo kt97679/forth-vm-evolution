@@ -25,7 +25,8 @@
 #     sh lab/evolve/next-run.sh pause   # (750) the laptop's part ended, the remote lines left running, nothing
 #                                       # packed; the next start (the same bundle, the same line) goes on in the
 #                                       # same chain: the steps done kept, the one cut short run again. A crash or
-#                                       # the power is a pause too, for a chain of experiments (chainctl.py recover)
+#                                       # the power is a pause too, for a chain of experiments (chainctl.py recover);
+#                                       # (751) while one is paused nothing is pulled - stop it to move on
 #
 # Iteration 313: every step of a line ("A then B") is one chain - one session, one
 # log, and at the end one archive in RUNS, forth-vm-evolution-chain-*.tar.gz, with
@@ -106,6 +107,12 @@ if [ -z "${NEXT_RUN_PULLED:-}" ]; then
     if [ "$rc" = 3 ]; then
         say "giving them back to $(id -un) - sudo asks once"
         sudo chown -R "$(id -u):$(id -g)" $(find "$REPO" -xdev -uid 0) || die "root's files in $REPO not given back - nothing started"
+    fi
+    # Iteration 751: a paused chain resumes at its own commit - nothing pulled while one is paused: a newer bundle in
+    # BUNDLES would move HEAD, and the resume would then pack the chain as stopped (750 pulled first). To move on: stop it.
+    if python3 lab/evolve/chainctl.py paused "$RUNS" 2>/dev/null; then
+        say "a paused chain here - it resumes at its own commit, no bundle pulled (to move on: sh lab/evolve/next-run.sh stop, then start again)"
+        NEXT_RUN_PULLED=1 exec sh "$REPO/lab/evolve/next-run.sh" "$@"
     fi
     b=$(ls -t "$BUNDLES"/forth-vm-evolution*.bundle 2>/dev/null | sed 1q)
     [ -n "$b" ] || die "no forth-vm-evolution*.bundle in $BUNDLES"

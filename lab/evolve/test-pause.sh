@@ -10,7 +10,8 @@
 #   3. paused, then another line started (as a new bundle's commit would be): the paused chain packed as stopped, the
 #      new line started afresh;
 #   4. stop on a paused chain: packed as stopped;
-#   5. paused with every step done (waiting for the remote lines at its pack): the resume packs it, nothing run again.
+#   5. paused with every step done (waiting for the remote lines at its pack): the resume packs it, nothing run again;
+#   6. (751, run before 5) paused with a bundle waiting in BUNDLES: the start resumes at the chain's commit, pulling nothing.
 # About two minutes; not in run-tests.sh (it starts detached chains of its own - its RUNS, its lock - and waits for them).
 # Run as the build user, never root (next-run.sh refuses root). Exit 0: PASS.
 set -u
@@ -96,8 +97,21 @@ echo "test-pause: 3 ok - paused, then another line: the paused chain packed as s
 wait_for 60 "chain 4 in its second step" in_step2
 nr pause > /dev/null 2>&1; is paused || fail "chain 4 not paused"
 nr stop > "$T/stop4.log" 2>&1; is stopped || fail "stop on a paused chain left it $(status)"
-[ "$(archives)" = 4 ] || fail "$(archives) archives at the end, not 4"
+[ "$(archives)" = 4 ] || fail "$(archives) archives after chain 4, not 4"
 echo "test-pause: 4 ok - stop on a paused chain packs it (stopped)"
+
+# 6. (751) paused, and a bundle in BUNDLES: the start resumes at the chain's commit, pulling nothing (a stand-in bundle
+#    that git cannot read - pulled, the start would die)
+nrp() { REPO=$R BUNDLES=$T/bundles RUNS=$RUNS sh "$R/lab/evolve/next-run.sh" "$@" < /dev/null; }
+sleep 1; start $LINE1 > "$T/start6.log" 2>&1 || fail "the start of chain 6"
+wait_for 60 "chain 6 in its second step" in_step2
+C6=$(newest); nr pause > /dev/null 2>&1; is paused || fail "chain 6 not paused"
+mkdir -p "$T/bundles"; echo 'not a bundle' > "$T/bundles/forth-vm-evolution-claude-iter9999-29991231-000000.bundle"
+nrp $LINE1 > "$T/resume6.log" 2>&1 || fail "the start with a bundle there ($(tail -n 3 "$T/resume6.log"))"
+grep -q 'no bundle pulled' "$T/resume6.log" && grep -q "resuming $(basename "$C6")" "$T/resume6.log" \
+    || fail "a paused chain not resumed before the pull ($(tail -n 4 "$T/resume6.log"))"
+wait_for 90 "chain 6 done" is done
+echo "test-pause: 6 ok - paused with a newer bundle waiting: resumed at its own commit, nothing pulled (751)"
 
 # 5. paused after its last step (the chain waiting for its remote lines at its pack): the resume only packs it
 C5=$RUNS/chain-29991231-000000; cp -r "$C4" "$C5"; rm -f "$C5/archive" "$C5/sid"
@@ -109,4 +123,4 @@ grep -q 'only its pack to make' "$T/start5.log" || fail "chain 5 not packed alon
 wait_for 30 "chain 5 packed" is done
 [ -s "$C5/archive" ] && [ -f "$(cat "$C5/archive")" ] || fail "chain 5 has no archive"
 echo "test-pause: 5 ok - paused with every step done: the resume packs it (done)"
-echo "test-pause: PASS - pause and resume, a crash resumed, another line, stop when paused, a pause at the pack"
+echo "test-pause: PASS - pause and resume, a crash resumed, another line, stop when paused, a pause at the pack, no pull when paused"
