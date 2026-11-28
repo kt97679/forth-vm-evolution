@@ -1,5 +1,5 @@
 #!/bin/sh
-# tools/pull-bundle-check.sh [BUNDLE] - this project's yes or no before tools/pull-bundle.sh moves the checkouts
+# tools/quiet-check.sh [BUNDLE] - this project's yes or no before tools/pull-bundle.sh moves the checkouts
 # (Iteration 763): a chain runs the tree it started on, and a paused one resumes at its own commit (751) - so no pull
 # while one runs or waits. Running: lab/evolve/chainctl.py alive, or the run lock held (762: alive once missed a
 # running chain; the lock is held through every step); paused: chainctl.py paused; and no lab process. Exit 0: yes;
