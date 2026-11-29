@@ -91,7 +91,34 @@ def members(chain):
     return procs
 
 
-def alive(chain): return bool(members(chain))
+def lock_held(chain):
+    """Iteration 766 (762's item): the runs directory's lock ($RUNS/.lock: next-run.sh's flock from its step's start to the
+    hand-over) held by some process - this one's own test of it released at once."""
+    p = os.path.join(os.path.dirname(chain), '.lock')
+    try: fd = os.open(p, os.O_RDONLY)
+    except OSError: return False
+    try:
+        import fcntl
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB); fcntl.flock(fd, fcntl.LOCK_UN); return False
+    except BlockingIOError: return True
+    except OSError: return False
+    finally: os.close(fd)
+
+
+ALIVE_TRIES, ALIVE_WAIT = 4, 0.75
+
+
+def alive(chain):
+    """The chain runs: a process in its session, or - while its status says it runs - the run lock held. 766 (762's
+    false "ended": chain C's monitor saw no process of the session once, at a hand-over between two loadtest steps, and
+    the chain ran on): asked ALIVE_TRIES times ALIVE_WAIT s apart before it is called ended - an ended chain costs the
+    asker about 2 s, a running one nothing. The lock is released at each hand-over (next-run.sh's exec 9>&-), so the
+    tries, not the lock, cover that moment; the lock covers a ps that misses the session for longer."""
+    running = state(chain) in ('running', 'stopping', 'pausing')
+    for k in range(ALIVE_TRIES):
+        if members(chain) or (running and lock_held(chain)): return True
+        if k < ALIVE_TRIES - 1: time.sleep(ALIVE_WAIT)
+    return False
 
 
 # ---- Iteration 750: pause and resume (the owner: "I may need to interrupt the laptop run - ensure there is logic to resume")
@@ -144,7 +171,12 @@ def current_step(chain):
 # ---- the owner's commands
 
 def unfinished(chain):
-    """597: a chain whose session is gone, its status still running or stopping - it ended without its archive."""
+    """597: a chain whose session is gone, its status still running or stopping - it ended without its archive. 766: a
+    chain of experiments (750) is kept as paused by the next start and resumed - said so, not "archived"."""
+    if resumable(chain):
+        return ('it ended without finishing (status %s) - %d of %d steps done; the next start of the same bundle keeps it '
+                'as paused and resumes it; sh lab/evolve/next-run.sh stop packs it instead'
+                % (state(chain), steps_done(chain), len(line_steps(chain))))
     return ('it ended without packing (status %s): python3 lab/evolve/chainctl.py pack %s done packs it, after the remote '
             'lines\' deadline (their results waited for); the next start archives it as interrupted, the remote lines '
             'cut short' % (state(chain), chain))
