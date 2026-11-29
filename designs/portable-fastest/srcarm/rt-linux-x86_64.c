@@ -201,8 +201,13 @@ int sigaction(int sig, const struct sigaction *restrict act, struct sigaction *r
  * engine maps no file, so no SIGBUS). The restorer stays: x86-64 delivers no
  * signal without SA_RESTORER, though the handler (vm-lab.c's fault_trap)
  * never returns. */
+#if X_JIT   /* Iteration 743: a JIT design's handler on its own stack (vm-lab.c's jit_guard: native recursion leaves none) */
+#define RT_FAULT_FLAGS 0x0C000000UL   /* SA_RESTORER, SA_ONSTACK */
+#else
+#define RT_FAULT_FLAGS 0x04000000UL   /* SA_RESTORER */
+#endif
 void rt_fault(void (*h)(int)) {
-    struct k_sigaction k = { (void *)h, 0x04000000UL, (void *)rt_restorer, 0 };
+    struct k_sigaction k = { (void *)h, RT_FAULT_FLAGS, (void *)rt_restorer, 0 };
     sc(13, 11, (long)&k, 0, 8, 0, 0);
 }
 /* Iteration 119: the stack guard's handler runs on its own stack (a C-stack

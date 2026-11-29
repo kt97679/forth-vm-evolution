@@ -120,8 +120,13 @@ __asm__(".text\n.arm\n.align 2\n.globl rt_restorer\n.type rt_restorer,%function\
 void rt_restorer(void);
 struct k_sigaction { void *handler; unsigned long flags; void *restorer; unsigned long mask[2]; };
 int sigemptyset(sigset_t *s) { unsigned char *p = (unsigned char *)s; for (size_t i = 0; i < sizeof *s; i++) p[i] = 0; return 0; }
+#if X_JIT   /* Iteration 743: a JIT design's handler on its own stack (vm-lab.c's jit_guard: native recursion leaves none) */
+#define RT_FAULT_FLAGS 0x0C000000UL   /* SA_RESTORER, SA_ONSTACK */
+#else
+#define RT_FAULT_FLAGS 0x04000000UL   /* SA_RESTORER */
+#endif
 void rt_fault(void (*h)(int)) {                 /* Iteration 252's, ARM's rt_sigaction 174 */
-    struct k_sigaction k = { (void *)h, 0x04000000UL, (void *)rt_restorer, { 0, 0 } };
+    struct k_sigaction k = { (void *)h, RT_FAULT_FLAGS, (void *)rt_restorer, { 0, 0 } };
     sc(174, 11, (long)&k, 0, 8, 0, 0);
 }
 int sigaction(int sig, const struct sigaction *restrict act, struct sigaction *restrict old)

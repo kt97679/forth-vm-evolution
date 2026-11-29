@@ -1,21 +1,21 @@
 {
- "app": 9985,
- "app32": 9481,
+ "app": 10077,
+ "app32": 9504,
  "appby": [
-  2252,
-  1562,
-  3377,
-  1081,
-  1713
+  2244,
+  1565,
+  3393,
+  1086,
+  1789
  ],
  "appby32": [
-  2192,
-  1510,
-  3097,
-  1029,
-  1653
+  2188,
+  1513,
+  3109,
+  1033,
+  1661
  ],
- "bin": 30516,
+ "bin": 25048,
  "etext": null,
  "gen": 0,
  "genome": {
@@ -26,6 +26,7 @@
   "bfind": 0,
   "bss": 1,
   "bytehdr": 1,
+  "chainorder": 0,
   "compiler": 1,
   "d256": 0,
   "doesfar": 1,
@@ -37,19 +38,21 @@
   "fold": 1,
   "folds": [
    "C!",
-   "U<",
    "LIT"
   ],
-  "fsys": 0,
+  "fsys": 1,
   "gotodup": 2,
   "guard": 0,
+  "hashk": 0,
   "hotcalls": 0,
   "hotinl": 10,
-  "ipaclone": 0,
+  "ipaclone": 1,
   "jit": 1,
   "jitcfa": 1,
-  "jitdoes": 0,
+  "jitdead": 0,
+  "jitdoes": 1,
   "jitexec": 1,
+  "jitfew": 1,
   "jitfuse": 1,
   "jitimg": 1,
   "jitinl": 1,
@@ -70,14 +73,15 @@
   "lean": 1,
   "lto": 1,
   "msc": 0,
-  "nocet": 1,
+  "nocet": 0,
   "nocrossjump": 0,
   "nogcse": 1,
   "noinls": 0,
-  "noreorder": 0,
+  "noreorder": 1,
+  "numfirst": 0,
   "opbody": 1,
   "opcall": [],
-  "opinline": 0,
+  "opinline": 1,
   "ops10": [
    "(DO)",
    "(LOOP)",
@@ -92,8 +96,8 @@
    "?BRANCH8",
    "2@"
   ],
-  "opt": "O3",
-  "peel": 0,
+  "opt": "Os",
+  "peel": 1,
   "regpin": 2,
   "rtconst": 0,
   "rtempty": 0,
@@ -110,16 +114,123 @@
   "spec": [
    "var",
    "tiny",
-   "small",
-   "imm"
+   "small"
   ],
   "supers": [
    [
-    "+",
+    "DUP",
+    ">R"
+   ],
+   [
+    "C!",
+    "R>"
+   ],
+   [
+    "AND",
+    "SWAP"
+   ],
+   [
+    "OVER",
     "C!"
+   ],
+   [
+    ">R",
+    "C!"
+   ],
+   [
+    "SWAP",
+    "C@"
+   ],
+   [
+    "R>",
+    "R>"
+   ],
+   [
+    "ROT",
+    "DUP"
+   ],
+   [
+    "RSHIFT",
+    "SWAP"
+   ],
+   [
+    "R@",
+    "ROT"
+   ],
+   [
+    ">R",
+    "OVER"
+   ],
+   [
+    "C@",
+    "="
+   ],
+   [
+    "SWAP",
+    "R>"
+   ],
+   [
+    "LSHIFT",
+    "OVER"
+   ],
+   [
+    "OVER",
+    "R>"
+   ],
+   [
+    "ROT",
+    "ROT"
+   ],
+   [
+    "C@",
+    "OR"
+   ],
+   [
+    "SWAP",
+    "DUP"
+   ],
+   [
+    "R>",
+    "SWAP"
+   ],
+   [
+    "OVER",
+    "R@"
+   ],
+   [
+    "C@",
+    ">R"
+   ],
+   [
+    "DUP",
+    "@"
+   ],
+   [
+    "+",
+    "R>"
+   ],
+   [
+    "R>",
+    "="
+   ],
+   [
+    "LSHIFT",
+    "RSHIFT"
+   ],
+   [
+    "+",
+    "DUP"
+   ],
+   [
+    ">R",
+    ">R"
+   ],
+   [
+    "DUP",
+    "+"
    ]
   ],
-  "swapi": 1,
+  "swapi": 0,
   "sysc": 0,
   "t2hot": 1,
   "t2wide": 1,
@@ -129,62 +240,63 @@
   "tfind": 0,
   "thinhdr": 1,
   "threads": 2,
+  "thumb": 0,
   "tos": 1,
   "tracer": 1,
   "varcall": 1,
   "varslot": 0
  },
  "how": "measure-ids.py",
- "id": "11f956db93",
+ "id": "d841faac97",
  "mem": {
-  "ackermann": 216,
-  "apps": 700,
-  "bubble": 228,
-  "corpus": 228,
-  "fib": 196,
-  "kernel": 264,
-  "loop": 204,
-  "parse": 132,
-  "sieve": 224
+  "ackermann": 124,
+  "apps": 588,
+  "bubble": 128,
+  "corpus": 136,
+  "fib": 108,
+  "kernel": 172,
+  "loop": 112,
+  "parse": 84,
+  "sieve": 132
  },
  "raw": {
-  "ackermann": 2553000,
-  "apps": 20097000,
-  "bubble": 2001000,
-  "corpus": 6664000,
-  "fib": 8218000,
-  "kernel": 2593000,
-  "loop": 8043000,
-  "parse": 10366000,
-  "sieve": 2909000
+  "ackermann": 1529000,
+  "apps": 19412000,
+  "bubble": 1883000,
+  "corpus": 7218000,
+  "fib": 8740000,
+  "kernel": 2722000,
+  "loop": 8115000,
+  "parse": 10099000,
+  "sieve": 2441000
  },
- "rss": 264,
- "size": 9424,
- "speed": 0.15053233228505142,
- "speed32": 0.16122538981279969,
+ "rss": 172,
+ "size": 10006,
+ "speed": 0.13862484932765318,
+ "speed32": 0.14973725911423982,
  "src": "measure-ids.py (the laptop, 1 read)",
  "status": "ok",
  "t": {
-  "ackermann": 0.1864592462751972,
-  "apps": 0.3151135989463286,
-  "bubble": 0.05407231259795709,
-  "corpus": 0.1792361484669177,
-  "fib": 0.11634294127640296,
-  "kernel": 0.32715114812011103,
-  "loop": 0.08081061801083102,
-  "parse": 0.12019804965155785,
-  "sieve": 0.10545204089030667
+  "ackermann": 0.11099818511796733,
+  "apps": 0.29460776130275756,
+  "bubble": 0.04953047320935371,
+  "corpus": 0.19718617675180986,
+  "fib": 0.11872257766548487,
+  "kernel": 0.3325595601710446,
+  "loop": 0.0780145934877282,
+  "parse": 0.11634524550125573,
+  "sieve": 0.08493684540171892
  },
  "t32": {
-  "ackermann": 0.1585311072845699,
-  "apps": 0.35180655919955534,
-  "bubble": 0.08075225801130037,
-  "corpus": 0.173341702167439,
-  "fib": 0.12711048634773175,
-  "kernel": 0.3628015350877193,
-  "loop": 0.0786515699490383
+  "ackermann": 0.13333333333333333,
+  "apps": 0.3275066189542434,
+  "bubble": 0.07108498851506553,
+  "corpus": 0.18579371698637753,
+  "fib": 0.10685612291323977,
+  "kernel": 0.330230675839741,
+  "loop": 0.0829324680171681
  },
- "total": 49925,
+ "total": 45131,
  "unit": "median cpu time / hand-made s6, long workloads (Iteration 100)",
- "why": "chain B: the fastest on x86-32 - not separated from ea782c6094, 3.8 % smaller, 16 KB less"
+ "why": "fastest-x86-32: chain C (766): x86-32 -3.03 % +/- 0.33 % against 11f956db93 pooled over B and C, 9.8 % smaller, 60 KB less; 91023feb67 +0.81 % +/- 0.31 % behind it"
 }

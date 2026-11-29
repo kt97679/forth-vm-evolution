@@ -177,10 +177,26 @@ static char **g_argv;
 #if TAG2 && defined(MEMSIZE) && MEMSIZE > (1 << 30)
 #error "TAG2: a call reaches 1 GB from the image base - MEMSIZE at most that"
 #endif
+#ifdef HASHK   /* Iteration 729: the gene hashk - a chain from the name's v by ((v * K) >> 8) (forth/cv8-hashk.4) */
+#define CHAIN(v, t) ((((UNS64)(v) * (UNS64)HASHK) >> 8) & ((t) - 1))
+#else
+#define CHAIN(v, t) ((v) & ((t) - 1))
+#endif
 #if TAG2
 /*  A byte-header link, read backwards from the name: the byte before it
  *  carries the tag - 00 one byte (6 bits; 0 ends the thread), 01 two (14
  *  bits), 10 three (22), 11 four (30) - the bytes below it high to low.  */
+#ifdef CHAINORDER   /* Iteration 732: the gene chainorder - E0-FF a forward link, three bytes (forth/cv8t-chainorder.4) */
+#define PREVNFA(a) ({ UNS64 a__ = (a); UNS8 t__ = BYTE(a__ - 1); UNS64 d__;                  \
+    switch (t__ >> 6) {                                                                   \
+    case 0: d__ = t__; break;                                                             \
+    case 1: d__ = ((UNS64)(t__ & 63) << 8) | BYTE(a__ - 2); break;                        \
+    case 2: d__ = ((UNS64)(t__ & 63) << 16) | ((UNS64)BYTE(a__ - 2) << 8) | BYTE(a__ - 3); break; \
+    default: if (t__ & 32) { d__ = 0; a__ += ((UNS64)(t__ & 31) << 16) | ((UNS64)BYTE(a__ - 2) << 8) | BYTE(a__ - 3); break; } \
+             d__ = ((UNS64)(t__ & 31) << 24) | ((UNS64)BYTE(a__ - 2) << 16)                \
+                   | ((UNS64)BYTE(a__ - 3) << 8) | BYTE(a__ - 4); }                        \
+    (t__ >= 224) ? a__ : d__ ? a__ - d__ : 0; })
+#else
 #define PREVNFA(a) ({ UNS64 a__ = (a); UNS8 t__ = BYTE(a__ - 1); UNS64 d__;                  \
     switch (t__ >> 6) {                                                                   \
     case 0: d__ = t__; break;                                                             \
@@ -189,16 +205,27 @@ static char **g_argv;
     default: d__ = ((UNS64)(t__ & 63) << 24) | ((UNS64)BYTE(a__ - 2) << 16)                \
                    | ((UNS64)BYTE(a__ - 3) << 8) | BYTE(a__ - 4); }                        \
     d__ ? a__ - d__ : 0; })
+#endif
 #else
 /*  A byte-header link in CV8 (cv8b.4's NEXT-NFA8): its last byte, the one
  *  before the name - below 0x80 seven bits (0 ends the thread), below 0xC0
  *  fourteen, else twenty-two.  */
+#ifdef CHAINORDER   /* Iteration 732: the gene chainorder - F0-FF a forward link, three bytes (forth/cv8-chainorder.4) */
+#define PREVNFA(a) ({ UNS64 a__ = (a); UNS8 t__ = BYTE(a__ - 1);                               \
+    t__ < 128 ? (t__ ? a__ - t__ : 0)                                                     \
+    : t__ < 192 ? a__ - (((UNS64)(t__ & 63) << 8) | BYTE(a__ - 2))                        \
+    : t__ < 224 ? a__ - (((UNS64)(t__ & 31) << 16) | ((UNS64)BYTE(a__ - 2) << 8) | BYTE(a__ - 3)) \
+    : t__ < 240 ? a__ - (((UNS64)(t__ & 15) << 24) | ((UNS64)BYTE(a__ - 2) << 16)                 \
+             | ((UNS64)BYTE(a__ - 3) << 8) | BYTE(a__ - 4))                                 \
+    : a__ + (((UNS64)(t__ & 15) << 16) | ((UNS64)BYTE(a__ - 2) << 8) | BYTE(a__ - 3)); })   /* 732: F0-FF forward */
+#else
 #define PREVNFA(a) ({ UNS64 a__ = (a); UNS8 t__ = BYTE(a__ - 1);                               \
     t__ < 128 ? (t__ ? a__ - t__ : 0)                                                     \
     : t__ < 192 ? a__ - (((UNS64)(t__ & 63) << 8) | BYTE(a__ - 2))                        \
     : t__ < 224 ? a__ - (((UNS64)(t__ & 31) << 16) | ((UNS64)BYTE(a__ - 2) << 8) | BYTE(a__ - 3)) \
     : a__ - (((UNS64)(t__ & 31) << 24) | ((UNS64)BYTE(a__ - 2) << 16)                     \
              | ((UNS64)BYTE(a__ - 3) << 8) | BYTE(a__ - 4)); })   /* 416: a fourth form, 29 bits */
+#endif
 #endif
 /*  The call form is variable: 10xxxxxx takes one more byte (14-bit payload), 11xxxxxx takes two
  *  (22-bit), decoded once on the shared call path (do_call). The fixed 15-bit form (VARCALL=0) and the
@@ -356,12 +383,18 @@ static inline uint32_t bf_ld32(UNS64 a) { uint32_t x; memcpy(&x, (const void *)(
 #if TAG2
 static inline UNS64 bf_prev(UNS64 a) {          /* tag t: t+1 bytes, the top one's 6 bits */
     uint32_t w = bf_ld32(a - 4); UNS64 d = (UNS64)((w & 0x3FFFFFFFu) >> (8 * (3 - (w >> 30))));
+#ifdef CHAINORDER
+    if ((w >> 29) == 7) return a + ((w >> 8) & 0x1FFFFFu);   /* Iteration 732: E0-FF a forward link, three bytes */
+#endif
     return d ? a - d : 0;
 }
 #else
 static inline UNS64 bf_prev(UNS64 a) {          /* below 0x80 one byte, 7 bits; below 0xC0 two, 14; below 0xE0 three, 21; else four, 29 (416) */
     static const uint32_t bf_mask[5] = { 0, 0x7F, 0x3FFF, 0x1FFFFF, 0x1FFFFFFF };
     uint32_t w = bf_ld32(a - 4); unsigned t = w >> 24, l = 1 + (t >= 128) + (t >= 192) + (t >= 224);
+#ifdef CHAINORDER
+    if (t >= 240) return a + ((w >> 8) & 0xFFFFFu);          /* Iteration 732: F0-FF a forward link, three bytes */
+#endif
     UNS64 d = (UNS64)(w >> (8 * (4 - l))) & bf_mask[l];
     return (d || l > 1) ? a - d : 0;
 }
@@ -474,19 +507,25 @@ static inline UNS64 bf_walk(UNS64 a, UNS64 nb) {    /* THREAD-FIND: the nfa whos
 #include <signal.h>
 #endif
 #define PAGE 4096
-static UNS8 stackmem[RSTACK_BYTES + DSTACK_BYTES] __attribute__((aligned(PAGE)));   /* the stacks' own chunk */
+/* Iteration 738, the data layout's step 2: the return stack's region STK_PAD bytes past its RSTACK_BYTES (1 KB more
+ * return stack), so the chunk ends that far into a page - engine/data-layout.ld lays the small variables right after
+ * it: the return stack's top on a page the run writes anyway. Its floor and the guards stay on page boundaries; only
+ * constants change (x86: no byte; 32-bit ARM: +4, the end is no longer one immediate - results/drafts/data-layout2-738.txt). */
+#define STK_PAD 1024
+static UNS8 stackmem[RSTACK_BYTES + STK_PAD + DSTACK_BYTES] __attribute__((aligned(PAGE)));   /* the stacks' own chunk */
 static UNS8 *mem;                                                  /* the dictionary: mmap'd at load */
-#define STK_END ((UNS64)(uintptr_t)stackmem + RSTACK_BYTES + DSTACK_BYTES)
+#define STK_END ((UNS64)(uintptr_t)stackmem + RSTACK_BYTES + STK_PAD + DSTACK_BYTES)
 #else
 #if GUARD
 #include <sys/mman.h>
 #include <signal.h>
 #define PAGE 4096
-static UNS8 mem[MEMSIZE + CELL_BYTES - 1] __attribute__((aligned(PAGE)));
+static UNS8 mem[MEMSIZE + CELL_BYTES - 1] __attribute__((aligned(PAGE), section(".bss.mem_dict")));   /* 734: engine/data-layout.ld */
 #else
-static UNS8 mem[MEMSIZE + CELL_BYTES - 1];
+static UNS8 mem[MEMSIZE + CELL_BYTES - 1] __attribute__((section(".bss.mem_dict")));
 #endif
 #define STK_END ((UNS64)(uintptr_t)base + MEMSIZE)
+#define STK_PAD 0
 #endif
 
 /*
@@ -495,6 +534,14 @@ static UNS8 mem[MEMSIZE + CELL_BYTES - 1];
  */
 
 static UNS8 *base;
+#ifdef NUMFIRST   /* Iteration 733: the gene numfirst's C form - (FIND) answers c-addr 0 at once for a token of the form
+    -?[0-9]+ while the flag, the prologue's last padding byte (forth/cv8-numfirst.4's NF-FLAG), is clear  */
+static inline int nf_num(UNS64 nb) { unsigned n = BYTE(nb), k = 1; if (n && BYTE(nb + 1) == '-') k = 2; if (k > n) return 0;
+    for (; k <= n; k++) if ((unsigned)(BYTE(nb + k) - '0') > 9) return 0; return 1; }
+#define NF_SKIP(c, n) do { if (!BYTE((UNS64)(uintptr_t)base + 2 * CELL_BYTES - 1) && nf_num(c)) (n) = 0; } while (0)
+#else
+#define NF_SKIP(c, n) do { } while (0)
+#endif
 
 /* VM registers and related variables */
 
@@ -675,8 +722,8 @@ static void guard_trap(int sig, siginfo_t *si, void *uc) {
  *  The two guard pages come out of the data stack, so the stacks stay
  *  where they were and only the usable data depth shrinks by 8 KB. */
 static void install_guards(UNS8 *b) {
-    UNS64 dfloor = STK_END - RSTACK_BYTES - DSTACK_BYTES;   /* the stacks' top: their own chunk with STACKSEP */
-    UNS64 rfloor = STK_END - RSTACK_BYTES;
+    UNS64 dfloor = STK_END - RSTACK_BYTES - STK_PAD - DSTACK_BYTES;   /* the stacks' top: their own chunk with STACKSEP */
+    UNS64 rfloor = STK_END - RSTACK_BYTES - STK_PAD;
     (void)b;
     struct sigaction sa;
     stack_t ss;
@@ -709,6 +756,22 @@ static void fault_trap(int sig) {
     write_str(2, "relf: segmentation fault\n");
     exit(70);
 }
+#if X_JIT
+/*  Iteration 739 (priced: results/drafts/jit-guard-739.txt; queued at 743): the JIT's code checks neither stack - a runaway push ran
+ *  down through the whole engine (one RWE segment, this handler included) and native recursion left the handler no
+ *  stack: 139, nothing said, the output lost. One unreadable page at the data stack's floor (the interpreter's bound
+ *  a page above it, so it still names the overflow) and the handler on a stack of its own - the guard gene's two
+ *  essentials, without its second page, its messages or its unchecked pushes.  */
+#include <sys/mman.h>
+#include <signal.h>
+static char g_altstack[16384];   /* .bss.big's (engine/data-layout.ld) */
+static void jit_guard(void) {
+    stack_t ss;
+    ss.ss_sp = g_altstack; ss.ss_size = sizeof g_altstack; ss.ss_flags = 0;
+    sigaltstack(&ss, (stack_t *)0);
+    mprotect((void *)(uintptr_t)(STK_END - RSTACK_BYTES - STK_PAD - DSTACK_BYTES), PAGE, PROT_NONE);   /* the data stack's floor (STK_PAD: step 2) */
+}
+#endif
 #if RTLIB
 /*  Without the C library (engine/rt-linux-*.c): the runtime's rt_fault fills the
  *  kernel's struct itself - sigaction's general conversion cost ~300 bytes.  */
@@ -720,7 +783,11 @@ static void install_fault_trap(void) {
     struct sigaction sa;
     sa.sa_handler = fault_trap;
     sigemptyset(&sa.sa_mask);
+#if X_JIT
+    sa.sa_flags = SA_ONSTACK;   /* 743: a JIT design's handler on its own stack (jit_guard) */
+#else
     sa.sa_flags = 0;
+#endif
     sigaction(SIGSEGV, &sa, (struct sigaction *)0);
     sigaction(SIGBUS, &sa, (struct sigaction *)0);
 }
@@ -1705,7 +1772,12 @@ static void virtual_machine(void) {
 #endif
 #if X_JIT     /* the lazy JIT's opcode (JIT.md): a code, no slot in the table */
 #define T2_JIT  0xFFFD
+#if JITDEAD   /* Iteration 710, the gene jitdead: a translated word's trigger - its own code, the same handler */
+#define T2_JITN 0xFFFC
+#define T2JIT(x) (x) == T2_JIT || (x) == T2_JITN ? &&L_x_jit :
+#else
 #define T2JIT(x) (x) == T2_JIT ? &&L_x_jit :
+#endif
 #else
 #define T2JIT(x)
 #endif
@@ -2130,7 +2202,7 @@ L_x_parse: { UNS64 c_ = DS0, u_ = DS1, a_ = DS2, p_ = a_, s_;
 #if X_HASH
 L_x_hash:  { UNS64 t_ = DS0, u_ = DS1, a_ = DS2, h_; dsp += 2 * CELL_BYTES;
              h_ = (UNS64)BYTE(a_) << 1; if ((INT64)u_ > 1) h_ ^= (UNS64)BYTE(a_ + 1) << 2;
-             DS0 = (h_ ^ u_) & (t_ - 1); } NEXT();
+             DS0 = CHAIN(h_ ^ u_, t_); } NEXT();
 #endif
 /*  Iteration 57: (FIND) ( c-addr nb ctx n --- c-addr 0 | xt 1 | xt -1 ) -
  *  the kernel's FIND with kfast's SEARCH-WORDLIST8 (forth/cv8b-klookup.4):
@@ -2138,8 +2210,8 @@ L_x_hash:  { UNS64 t_ = DS0, u_ = DS1, a_ = DS2, h_; dsp += 2 * CELL_BYTES;
  *  the name to NAMEBUF (32 MIN, PLACE), HASH, the thread's head, THREAD-FIND's
  *  walk, NAME>8 and the immediate bit.  */
 #if X_FIND
-L_x_find: { UNS64 n_ = DS0, ctx_ = DS1, nb_ = DS2, c_ = CELL(dsp + 3 * CELL_BYTES), x_ = c_, r_ = 0;
-            if ((INT64)n_ > 1 && CELL(ctx_ + (n_ - 1) * CELL_BYTES) == CELL(ctx_ + (n_ - 2) * CELL_BYTES)) n_--; while (n_) { UNS64 w_, u_, k_, h_, a_; n_--; w_ = CELL(ctx_ + n_ * CELL_BYTES); u_ = BYTE(c_); if ((INT64)u_ > 32) u_ = 32; BYTE(nb_) = (UNS8)u_; for (k_ = 0; k_ < u_; k_++) BYTE(nb_ + 1 + k_) = BYTE(c_ + 1 + k_); h_ = (UNS64)BYTE(nb_ + 1) << 1; if ((INT64)u_ > 1) h_ ^= (UNS64)BYTE(nb_ + 2) << 2; h_ = (h_ ^ u_) & (CELL(w_) - 1); a_ = CELL(w_ + (h_ + 1) * CELL_BYTES); NAME_WALK(a_, nb_); if (a_) { x_ = a_ + 1 + (BYTE(a_) & 31); r_ = (BYTE(a_) & 64) ? 1 : (UNS64)-1; break; } }   /* Iteration 316: bfind; 402: either walk, NAME_WALK */
+L_x_find: { UNS64 n_ = DS0, ctx_ = DS1, nb_ = DS2, c_ = CELL(dsp + 3 * CELL_BYTES), x_ = c_, r_ = 0; NF_SKIP(c_, n_);
+            if ((INT64)n_ > 1 && CELL(ctx_ + (n_ - 1) * CELL_BYTES) == CELL(ctx_ + (n_ - 2) * CELL_BYTES)) n_--; while (n_) { UNS64 w_, u_, k_, h_, a_; n_--; w_ = CELL(ctx_ + n_ * CELL_BYTES); u_ = BYTE(c_); if ((INT64)u_ > 32) u_ = 32; BYTE(nb_) = (UNS8)u_; for (k_ = 0; k_ < u_; k_++) BYTE(nb_ + 1 + k_) = BYTE(c_ + 1 + k_); h_ = (UNS64)BYTE(nb_ + 1) << 1; if ((INT64)u_ > 1) h_ ^= (UNS64)BYTE(nb_ + 2) << 2; h_ = CHAIN(h_ ^ u_, CELL(w_)); a_ = CELL(w_ + (h_ + 1) * CELL_BYTES); NAME_WALK(a_, nb_); if (a_) { x_ = a_ + 1 + (BYTE(a_) & 31); r_ = (BYTE(a_) & 64) ? 1 : (UNS64)-1; break; } }   /* Iteration 316: bfind; 402: either walk, NAME_WALK */
             dsp += 2 * CELL_BYTES; DS1 = x_; DS0 = r_; } NEXT();
 #endif
 /*  (>NUMBER) ( ud c-addr u base --- ud2 c-addr2 u2 ) - the kernel's >NUMBER
@@ -2192,9 +2264,17 @@ L_esc:     /*  The escaped band: one more byte selects an OS/libc
  *  EXIT does. The return stack crosses in jit_rp, for loops and >R.
  *  Here among the ordinary handlers: gen-tos.py must wrap it in SPILL
  *  and FILL - after the tag's call handlers it is left bare (Iteration 81). */
+#if JITDEAD
+/*  Iteration 710 (jitdead, engine/jit.c): [JIT] - translated now; [JITN][offset] - native. Left bytecode, the
+ *  trigger is a NOOP and the body follows it - ip is there already.  */
+L_x_jit:   { uint32_t f_;
+             jit_cbase = cbase;
+             f_ = BYTE(ip - 1) == JIT_CODE ? jit_word(ip - 1, 0) : jit_ld32(ip);
+#else
 L_x_jit:   { uint32_t f_ = jit_ld32(ip);
              jit_cbase = cbase;
              if (f_ & 0x80000000u) f_ = jit_word(ip - 1, 0);
+#endif
              if (JIT_NATIVE(f_)) {
                  spn_st r_;
 #if JITRP && defined(__x86_64__)
@@ -2216,7 +2296,11 @@ L_x_jit:   { uint32_t f_ = jit_ld32(ip);
 #endif
                  rp = JIT_RP_GET(); dsp = (UNS64)(uintptr_t)SPN_SP(r_) - CELL_BYTES; DS0 = (UNS64)SPN_TOS(r_);
                  ip = RS; rp += CELL_BYTES;
+#if JITDEAD
+             } else { if (JIT_REPOINT(f_)) jit_repoint(ip - 1, RS); } } NEXT();   /* bytecode: its caller skips the NOOP next time */
+#else
              } else { if (JIT_REPOINT(f_)) jit_repoint(ip - 1, RS); ip += 4; } } NEXT();   /* bytecode: its caller skips the header next time */
+#endif
 #endif
 L_dovar:   /* DOVAR as a primitive: [DOVAR][pad][PFA] -> push PFA, return */
 #if ENC == 3
@@ -2803,18 +2887,21 @@ int main(int argc, char **argv) {
      *  TWO cells of slack, not one: with TOS caching dsp sits one cell
      *  ABOVE the logical top, so with one cell the empty stack would
      *  put dsp exactly on the guard and any NOS read would trap. */
-    g_dsp = STK_END - RSTACK_BYTES - PAGE - 2 * CELL_BYTES
+    g_dsp = STK_END - RSTACK_BYTES - STK_PAD - PAGE - 2 * CELL_BYTES
             - 64 * CELL_BYTES - DSKEW;   /* Iteration 119: slack for a shallow underflow -
                                     ?STACK reports it after the word, as without
                                     the guard ("Stack error DROP"); only a
                                     runaway one reaches the guard page */
 #else
     install_fault_trap();
-    g_dsp = STK_END - RSTACK_BYTES - CELL_BYTES - DSKEW;
+#if X_JIT
+    jit_guard();
 #endif
-    g_rp_limit  = STK_END - RSTACK_BYTES;
-    g_dsp_limit = STK_END - RSTACK_BYTES - DSTACK_BYTES
-#if GUARD
+    g_dsp = STK_END - RSTACK_BYTES - STK_PAD - CELL_BYTES - DSKEW;
+#endif
+    g_rp_limit  = STK_END - RSTACK_BYTES - STK_PAD;
+    g_dsp_limit = STK_END - RSTACK_BYTES - STK_PAD - DSTACK_BYTES
+#if GUARD || X_JIT
                   + PAGE
 #endif
                   ;

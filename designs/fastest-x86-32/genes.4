@@ -9,46 +9,55 @@ VARIABLE G-AT
 8 CONSTANT G-CELL          \ the target's cell, bytes
 G-LIST: G-OVERLAYS  \ after kernel.4, in this order
 S" cv8t.4 cv8bt.4 cv8b-kfast.4 cv8b-kinput.4 cv8b-klookup.4 cv8b-knumber.4 cv8t-fuse.4 " G+
-S" cv8-fuse-loopall.4 cv8-fuse-inline.4 cv8t-jit.4 " G+
+S" cv8-fuse-loopall.4 cv8-fuse-inline.4 cv8t-jit.4 file-sysc.4 " G+
 G-LIST: G-FOLDS  \ the fold set: FOLD-BASE + place
-S" C! U< LIT " G+
-15 CONSTANT G-SPEC          \ the specialisations: 1 small, 2 imm, 4 var, 8 tiny, 16 loc
+S" C! LIT " G+
+13 CONSTANT G-SPEC          \ the specialisations: 1 small, 2 imm, 4 var, 8 tiny, 16 loc
 G-LIST: G-SUPERS  \ fused pairs: first second opcode
-S" + C! 95 " G+
+S" DUP >R 93 C! R> 94 AND SWAP 95 " G+
 G-LIST: G-OPS10  \ format-10 operations: name opcode
-S" SWAP+I 126 (NUMBER?) 127 (FIND) 76 (>NUMBER) 77 SCAN 78 SKIP 79 FILL 80 (PARSE) 81 HASH 82 PLACE 83 " G+
-S" (DO) 84 (LOOP) 85 (+LOOP) 86 (?DO) 87 (LEAVE) 88 I 89 J 90 UNLOOP 91 > 92 ?BRANCH8 93 2@ 94 " G+
+S" (NUMBER?) 126 (FIND) 127 (>NUMBER) 75 SCAN 76 SKIP 77 FILL 78 (PARSE) 79 HASH 80 PLACE 81 (DO) 82 " G+
+S" (LOOP) 83 (+LOOP) 84 (?DO) 85 (LEAVE) 86 I 87 J 88 UNLOOP 89 > 90 ?BRANCH8 91 2@ 92 " G+
 0 CONSTANT G-HOTCALLS      \ one-byte calls, at most
 -1 CONSTANT G-OP-BODIES     \ the format-10 words' bodies their opcode
-0 CONSTANT G-OP-INLINE     \ ...placed among the primitives
+-1 CONSTANT G-OP-INLINE     \ ...placed among the primitives
 -1 CONSTANT G-BSS           \ TIB, POCKET, INCLUDE-BUFFER past the image's end
 -1 CONSTANT G-THIN-HEADER   \ one empty thread head in the file
 128 CONSTANT G-THREADS       \ the dictionary's hash threads
+0 CONSTANT G-HASHK         \ the chain hash's K (hashk; 0: kernel.4's hash)
 -1 CONSTANT G-RTFUSE        \ the run-time fuser's tables filled (cv8-fuse.4's SUPER-TABLE, IMM-OPS)
 0 CONSTANT G-ESCAPE         \ escaped primitives: two bytes, ESC and a selector
 G-LIST: G-ESC-PRIMS  \ the escaped primitives
 0 CONSTANT G-VARSLOT        \ slot operands 2 or 3 bytes, high byte first; else 2, low first
 G-LIST: G-REBIND  \ the kernel's uses rebound to the overlays' words
 G-LIST: G-HEADERLESS  \ no headers
+S" FS-BLK FS0 FS1 FS2 FS3 FS4 FS-DROP FS-WRITE FS-NL FS-MMAP " G+
+G-LIST: G-SKIP  \ definitions the translator drops
+0 CONSTANT G-CHAINORDER    \ each chain its most looked-up names first (layout.py --chainorder; 732, 736)
+G-LIST: G-CO-HOT  \ ...those names, and how often the held-out programs look each up
+G-LIST: G-TRIM8  \ an overlay's NAME8 that is NAME
+G-LIST: G-ONCE  \ names only their first definition makes
 1 CONSTANT G-ENGINE-SPEC   \ the engine's flags: SPEC (the locals block in the header)
 93 CONSTANT G-FEATURES      \ the image's feature bits (engine/vm-lab.c's IMAGE_MAGIC)
 76 CONSTANT G-MAGIC5
 -1 CONSTANT G-TAG2          \ the two-bit tag: codes by the engine's map, calls 2-4 bytes, links 1-4
 -1 CONSTANT G-T2WIDE        \ ...no 3-byte call: 0x80-0xBF one-byte codes
 G-LIST: G-T2-ONE  \ the engine's map: logical operation, one-byte code
-S" 0 0 1 1 2 2 3 3 4 4 71 5 68 6 124 7 69 8 70 9 93 10 65533 11 84 12 85 13 86 14 87 15 88 16 89 17 " G+
-S" 90 18 91 19 6 20 23 21 7 22 16 23 18 24 17 25 99 26 11 27 22 28 5 29 19 30 9 31 118 32 106 33 " G+
-S" 120 34 12 35 10 36 96 37 14 38 83 39 72 40 81 41 33 42 126 43 27 44 20 45 122 46 74 47 98 48 76 49 " G+
-S" 121 50 26 51 116 52 8 53 100 54 13 55 119 56 73 57 115 58 105 59 97 60 110 61 24 62 92 128 109 129 " G+
-S" 111 130 113 131 77 132 123 133 82 134 39 135 29 136 15 137 28 138 114 139 108 140 21 141 25 142 " G+
-S" 30 143 35 144 80 145 36 146 31 147 37 148 32 149 34 150 38 151 42 152 95 153 78 154 40 155 41 156 " G+
-S" 44 157 45 158 46 159 47 160 48 161 62 162 63 163 64 164 79 165 94 166 127 167 43 168 49 169 50 170 " G+
-S" 51 171 52 172 53 173 54 174 55 175 56 176 57 177 58 178 59 179 60 180 61 181 65 182 66 183 67 184 " G+
-S" 75 185 101 186 102 187 103 188 104 189 107 190 112 191 " G+
+S" 0 0 1 1 2 2 3 3 4 4 71 5 68 6 124 7 69 8 70 9 91 10 65533 11 82 12 83 13 84 14 85 15 86 16 87 17 " G+
+S" 88 18 89 19 6 20 23 21 7 22 16 23 18 24 17 25 99 26 11 27 22 28 5 29 19 30 9 31 118 32 106 33 " G+
+S" 120 34 12 35 10 36 96 37 14 38 81 39 72 40 79 41 33 42 27 43 20 44 122 45 98 46 127 47 121 48 26 49 " G+
+S" 116 50 8 51 100 52 13 53 119 54 73 55 115 56 105 57 97 58 110 59 24 60 90 61 109 62 111 128 113 129 " G+
+S" 75 130 123 131 80 132 39 133 29 134 15 135 28 136 114 137 108 138 21 139 25 140 30 141 35 142 " G+
+S" 78 143 36 144 31 145 37 146 32 147 34 148 38 149 42 150 93 151 95 152 48 153 76 154 94 155 77 156 " G+
+S" 92 157 126 158 40 159 41 160 43 161 44 162 45 163 46 164 47 165 49 166 50 167 51 168 52 169 53 170 " G+
+S" 54 171 55 172 56 173 57 174 58 175 59 176 60 177 61 178 62 179 63 180 64 181 65 182 66 183 67 184 " G+
+S" 74 185 101 186 102 187 103 188 104 189 107 190 112 191 " G+
 G-LIST: G-T2-ESC  \ ...logical operation, escape selector
 S" 117 0 " G+
 -1 CONSTANT G-JIT           \ the lazy JIT (engine/jit.c): its opcode a tag-2 code
 1 CONSTANT G-JITIMG        \ 1: the outer interpreter's words given the JIT header
+0 CONSTANT G-JITDEAD       \ the gene jitdead: the JIT header the code alone, bodies four bytes (723)
+-1 CONSTANT G-JITX          \ --jitx: every code word in jit_wends
 0 CONSTANT G-GUARD-ABORT   \ the gene abortif: ABORT" guarded by ?BRANCH (sod16.guard_aborts; 714)
 G-LIST: G-HOT-INLINE  \ calls inlined: caller callee k (the k-th call), as the translator chose them
 S" PARSE-WORD SOURCE 1 WORD PARSE-WORD 1 WORD HERE 1 WORD BL 1 INTERPRET WORD 1 INTERPRET FIND 1 " G+

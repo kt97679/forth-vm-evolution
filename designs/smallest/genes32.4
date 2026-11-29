@@ -8,32 +8,38 @@ VARIABLE G-AT
 : G-C ( c --- ) HERE C! 1 ALLOT 1 G-AT @ +! ;
 4 CONSTANT G-CELL          \ the target's cell, bytes
 G-LIST: G-OVERLAYS  \ after kernel.4, in this order
-S" cv8.4 cv8b.4 cv8b-kfast.4 cv8-fuse-loopall.4 file-sysc.4 file-sysc2.4 file-sysc3.4 " G+
+S" cv8.4 cv8b.4 cv8b-kfast.4 cv8-fuse-loopall.4 file-sysc.4 file-sysc2.4 file-sysc3.4 cv8-hashk.4 " G+
 G-LIST: G-FOLDS  \ the fold set: FOLD-BASE + place
-S" + LIT DROP ! " G+
+S" + LIT DROP ! @ " G+
 0 CONSTANT G-SPEC          \ the specialisations: 1 small, 2 imm, 4 var, 8 tiny, 16 loc
 G-LIST: G-SUPERS  \ fused pairs: first second opcode
-S" @ + 87 R> DROP 88 " G+
+S" @ + 88 R> DROP 89 " G+
 G-LIST: G-OPS10  \ format-10 operations: name opcode
-S" (DO) 126 (LOOP) 127 (+LOOP) 77 (?DO) 78 (LEAVE) 79 I 80 J 81 UNLOOP 82 ?BRANCH8 83 BRANCH8 84 0= 85 " G+
-S" +! 86 " G+
+S" (+LOOP) 126 (LEAVE) 127 (DO) 78 (LOOP) 79 (?DO) 80 I 81 J 82 UNLOOP 83 ?BRANCH8 84 BRANCH8 85 0= 86 " G+
+S" +! 87 " G+
 32 CONSTANT G-HOTCALLS      \ one-byte calls, at most
 -1 CONSTANT G-OP-BODIES     \ the format-10 words' bodies their opcode
 -1 CONSTANT G-OP-INLINE     \ ...placed among the primitives
 -1 CONSTANT G-BSS           \ TIB, POCKET, INCLUDE-BUFFER past the image's end
 -1 CONSTANT G-THIN-HEADER   \ one empty thread head in the file
 16 CONSTANT G-THREADS       \ the dictionary's hash threads
+18835 CONSTANT G-HASHK         \ the chain hash's K (hashk; 0: kernel.4's hash)
 0 CONSTANT G-RTFUSE        \ the run-time fuser's tables filled (cv8-fuse.4's SUPER-TABLE, IMM-OPS)
 0 CONSTANT G-ESCAPE         \ escaped primitives: two bytes, ESC and a selector
 G-LIST: G-ESC-PRIMS  \ the escaped primitives
--1 CONSTANT G-VARSLOT        \ slot operands 2 or 3 bytes, high byte first; else 2, low first
+0 CONSTANT G-VARSLOT        \ slot operands 2 or 3 bytes, high byte first; else 2, low first
 G-LIST: G-REBIND  \ the kernel's uses rebound to the overlays' words
 S" OPEN-FILE CLOSE-FILE WRITE-FILE ALLOCATE FREE WRITE READ READ-LINE BYE " G+
 G-LIST: G-HEADERLESS  \ no headers
 S" FS-BLK FS0 FS1 FS2 FS3 FS4 FS-DROP FS-WRITE FS-NL FS-MMAP FS-OFL FS-END FS-SAVED FS-P FS-EDIT? " G+
 S" FS-SEEKS? FS-BACK FS-UPTO-EDIT FS-ANY FS-LF FS-CR FS-SK FS-BIT FS-FORGET " G+
+G-LIST: G-SKIP  \ definitions the translator drops
+0 CONSTANT G-CHAINORDER    \ each chain its most looked-up names first (layout.py --chainorder; 732, 736)
+G-LIST: G-CO-HOT  \ ...those names, and how often the held-out programs look each up
+G-LIST: G-TRIM8  \ an overlay's NAME8 that is NAME
+G-LIST: G-ONCE  \ names only their first definition makes
 0 CONSTANT G-ENGINE-SPEC   \ the engine's flags: SPEC (the locals block in the header)
-59 CONSTANT G-FEATURES      \ the image's feature bits (engine/vm-lab.c's IMAGE_MAGIC)
+57 CONSTANT G-FEATURES      \ the image's feature bits (engine/vm-lab.c's IMAGE_MAGIC)
 0 CONSTANT G-MAGIC5
 0 CONSTANT G-TAG2          \ the two-bit tag: codes by the engine's map, calls 2-4 bytes, links 1-4
 0 CONSTANT G-T2WIDE        \ ...no 3-byte call: 0x80-0xBF one-byte codes
@@ -41,6 +47,8 @@ G-LIST: G-T2-ONE  \ the engine's map: logical operation, one-byte code
 G-LIST: G-T2-ESC  \ ...logical operation, escape selector
 0 CONSTANT G-JIT           \ the lazy JIT (engine/jit.c): its opcode a tag-2 code
 0 CONSTANT G-JITIMG        \ 1: the outer interpreter's words given the JIT header
+0 CONSTANT G-JITDEAD       \ the gene jitdead: the JIT header the code alone, bodies four bytes (723)
+0 CONSTANT G-JITX          \ --jitx: every code word in jit_wends
 0 CONSTANT G-GUARD-ABORT   \ the gene abortif: ABORT" guarded by ?BRANCH (sod16.guard_aborts; 714)
 G-LIST: G-HOT-INLINE  \ calls inlined: caller callee k (the k-th call), as the translator chose them
 0 CONSTANT G-FACTOR        \ the gene factor: repeated cold code in headerless bodies (layout.py --factor; 715)
