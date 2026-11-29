@@ -46,7 +46,7 @@ def main(a):
           ', '.join('%s %d' % (hn, len(s)) for hn, s in lines.items()) or 'no remote line'))
     if cand:
         kept = []                                       # 598: a kept chain of several sessions (results/chainD-seed86/sK) - each
-        for d in sorted(glob.glob('results/chain*-seed86')):
+        for d in __import__('nbpath').results_glob('chain*-seed86'):   # 768: the notebook's
             if os.path.abspath(d) == os.path.abspath(dest): continue
             kept += sorted(glob.glob(os.path.join(d, 's[0-9]*')), key=lambda p: int(re.search(r's(\d+)$', p).group(1))) or [d]
         first = dirs[0]

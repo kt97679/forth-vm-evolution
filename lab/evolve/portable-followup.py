@@ -63,7 +63,7 @@ else:
     method, runs = stopping.series(stopping.LEDGER); runs = [r for r in runs if r['seed'] < n0]
     for f in CF.pool_files(runs + CF.confirmations(stopping.LEDGER, n0) + (CF.portables(stopping.LEDGER, n0) if JIT or seedN else [])):
         Q.update({i: r for i, r in hv.load(f, E).items() if r.get('genome') and not drop(r)})
-    for l in open(os.path.join(HERE, '..', '..', 'results', 'final-set-chainsBCD-seed86.md')):
+    for l in open(__import__('nbpath').results('final-set-chainsBCD-seed86.md')):   # 768: the notebook's
         if l.startswith('{'):
             x = json.loads(l)
             if not drop(x): Q.setdefault(x['id'], dict(x, speed=x.get('inrun') or x['speed'], speed32=x.get('inrun32') or x['speed32']))

@@ -12,6 +12,7 @@ a = sys.argv[1:]
 it = a[a.index('--iteration') + 1] if '--iteration' in a else 'N'
 P = next((x for x in a if not x.startswith('--') and x != it), '/tmp/process')
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(os.path.dirname(HERE))
+import nbpath   # 768 (the history's switch): the results file is master's, the candidates, the checks, the index and the comparison the notebook's
 sys.argv = ['x']; sys.path.insert(0, HERE); import evolve as E
 pack = glob.glob(os.path.join(P, 'forth-vm-evolution-seed*-*', 'pack'))[0]
 m = re.search(r'seed(\d+)-([0-9a-f]+)-', pack); N, commit = int(m.group(1)), m.group(2)
@@ -128,21 +129,21 @@ head = '\n'.join(x for x in [
 out = os.path.join(ROOT, 'results', 'evolve-%s-seed%d.md' % (mach, N))
 cd_ = os.path.join(P, 'candidates-final.md')       # 573: the re-measure's candidates, where xcheck.py --also @FILE finds them on a host
 if CONF and os.path.exists(cd_):
-    import shutil; shutil.copy(cd_, os.path.join(ROOT, 'results', 'candidates-final-seed%d.md' % N)); print('draft-results: results/candidates-final-seed%d.md' % N)
+    import shutil; shutil.copy(cd_, nbpath.results('candidates-final-seed%d.md' % N)); print('draft-results: notebook/results/candidates-final-seed%d.md' % N)
 open(out, 'w').write(head + '\n\n---\n\n' + rep); print('draft-results: %s (%d TODO)' % (out, head.count('TODO')))
 if remote:
-    x = os.path.join(ROOT, 'results', 'xcheck-seed%d.md' % N)
+    x = nbpath.results('xcheck-seed%d.md' % N)
     open(x, 'w').write("# The checks of seed %d's front during seed %d (Iteration %s)\n\n---\n\n" % (N - 1, N, it) + '\n\n---\n\n'.join(open(r).read().strip('\n') for r in remote) + '\n'); print('draft-results: ' + x)
-    ix = os.path.join(ROOT, 'results', 'README.md'); L = open(ix).read().split('\n')    # 563: its index line, each seed
+    ix = nbpath.results('README.md'); L = open(ix).read().split('\n')    # 563: its index line, each seed
     if not any(l.startswith('- `xcheck-seed%d.md`' % N) for l in L):
         k = max((n for n, l in enumerate(L) if l.startswith('- `xcheck-seed')), default=len(L) - 1)
         L.insert(k + 1, "- `xcheck-seed%d.md` - The checks of seed %d's front during seed %d (Iteration %s): %s." % (N, N - 1, N, it, rsp))
-        open(ix, 'w').write('\n'.join(L)); print('draft-results: its line in results/README.md')
-cfx = os.path.join(ROOT, 'results', 'compare-fronts-%s.md' % mach)   # 576: run again, no second session for the same seed
+        open(ix, 'w').write('\n'.join(L)); print('draft-results: its line in notebook/results/README.md')
+cfx = nbpath.results('compare-fronts-%s.md' % mach)   # 576: run again, no second session for the same seed
 if sp and '| run |' in sp and re.search(r'^## Session \d+ - Iteration %s: seed %d and' % (re.escape(str(it)), N), open(cfx).read(), re.M):
     print('draft-results: the session for seed %d at Iteration %s in %s already - not again' % (N, it, cfx))
 elif sp and '| run |' in sp:
-    cf = os.path.join(ROOT, 'results', 'compare-fronts-%s.md' % mach); n = max([int(v) for v in re.findall(r'^## Session (\d+)', open(cf).read(), re.M)] or [0]) + 1
+    cf = nbpath.results('compare-fronts-%s.md' % mach); n = max([int(v) for v in re.findall(r'^## Session (\d+)', open(cf).read(), re.M)] or [0]) + 1
     tab = re.sub(r'/\S*?/runs/', '', sp[sp.index('| run |'):].split('\n\n')[0])
     open(cf, 'a').write('\n## Session %d - Iteration %s: seed %d and the archived runs (the chain\'s spread, at generation %s)\n\nTODO: what compares - the workloads and the memory of each.\n\n%s\n' % (n, it, N, spread_gen, tab.strip('\n')))
     print('draft-results: session %d appended to %s (1 TODO)' % (n, cf))

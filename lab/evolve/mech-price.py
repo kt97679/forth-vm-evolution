@@ -10,7 +10,7 @@ profiler's (genapps-dispatch.py)."""
 import json, os, re
 HERE_ = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(os.path.dirname(HERE_))
 C = json.load(open(os.path.join(ROOT, 'build', 'genapps', 'mech-census.json')))
-t = open(os.path.join(ROOT, 'results', 'generic-apps-674.md')).read()
+t = open(__import__('nbpath').results('generic-apps-674.md')).read()   # 768: the notebook's
 tab = t[t.index('| construct | s6'):].split('\n\n')[0].split('\n')
 cols = [c.strip() for c in tab[0].strip('|').split('|')][1:]
 cost = {r.strip('|').split('|')[0].strip(): dict(zip(cols, (float(x) for x in r.strip('|').split('|')[1:]))) for r in tab[2:]}

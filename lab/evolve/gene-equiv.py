@@ -32,7 +32,7 @@ for M in (A, B):
     M.design_pairs = lambda g, M=M: [list(p) for p in M.SUPER_POOL]
     M.opcall_avail = lambda g, M=M: list(M.OPCALL_POOL)
 gs = []
-for f in sorted(glob.glob(os.path.join(ROOT, 'results', '*.md'))):
+for f in __import__('nbpath').results_glob('*.md'):   # 768: master's results and the notebook's
     for l in open(f, errors='replace'):
         if (l.startswith('{"') and '"genome": {' in l):
             try: gs.append(json.loads(l)['genome'])

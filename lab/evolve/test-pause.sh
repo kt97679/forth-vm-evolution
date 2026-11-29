@@ -33,7 +33,8 @@ printf 'import sys, time\nprint("tick: %%s s" %% sys.argv[1], flush=True); time.
 LINE1='experiment tick.py 1 then experiment tick.py 12 then experiment tick.py 12 then experiment tick.py 1'
 mkdir -p "$RUNS/archived-20260101-000000/build/evolve"; : > "$RUNS/archived-20260101-000000/build/evolve/db.jsonl"
 # NEXT_RUN_PULLED: the pull is the laptop's (nothing to pull here); its one other duty before a start, the recover, by hand
-nr() { REPO=$R RUNS=$RUNS NEXT_RUN_PULLED=1 sh "$R/lab/evolve/next-run.sh" "$@" < /dev/null; }
+# 768: the stand-in has no notebook/ - next-run.sh reads lab/evolve/REMOTES then; NOTEBOOK and REMOTES_FILE pinned to it
+nr() { REPO=$R RUNS=$RUNS NOTEBOOK=$R/notebook REMOTES_FILE=$R/lab/evolve/REMOTES NEXT_RUN_PULLED=1 sh "$R/lab/evolve/next-run.sh" "$@" < /dev/null; }
 start() { (cd "$R" && python3 lab/evolve/chainctl.py recover "$RUNS" "$R"); nr "$@"; }
 newest() { ls -d "$RUNS"/chain-* 2>/dev/null | sort | tail -n 1; }
 status() { sed -n 1p "$(newest)/status" 2>/dev/null; }

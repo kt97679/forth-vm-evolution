@@ -18,7 +18,8 @@ names exactly those. Exit 1 when check 1 or the self-test fails; check 2 lists, 
 From the repository's top, as the build user."""
 import collections, os, re, sys
 
-EN, RU = 'article/article-en-draft.md', 'article/article-ru-draft.md'
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'lab', 'evolve')); import nbpath   # 768: the article and PROGRESS.md are the notebook's
+EN, RU = nbpath.path('article/article-en-draft.md'), nbpath.path('article/article-ru-draft.md')
 STRIP = '()[]{}*_`"\'«»„“”.,;:!?|'
 NUM = re.compile(r'\d+(?:\.\d+)?')
 
@@ -95,12 +96,12 @@ for k, (h, a, b) in sorted(diff.items()):
 failed |= bool(diff)
 
 records = set()
-for top, dirs, files in os.walk('results'):
+for top, dirs, files in [w for r in ('results', nbpath.results()) for w in os.walk(r)]:
     dirs[:] = [d for d in dirs if not d.startswith('chain-')]
     for f in files:
         if f.endswith(('.md', '.txt', '.json', '.csv', '.tsv')) and not f.startswith('article-check-'):
             records.update(NUM.findall(re.sub(r'(?<=\d),(?=\d{3}(?!\d))', '', open(os.path.join(top, f), errors='replace').read())))
-for f in ['PROGRESS.md', 'README.md', 'designs/README.md'] + sorted(g for g in os.listdir('.') if g.startswith('FINDINGS-')):
+for f in [nbpath.path('PROGRESS.md'), 'README.md', 'designs/README.md'] + sorted(g for g in os.listdir('.') if g.startswith('FINDINGS-')):
     records.update(NUM.findall(re.sub(r'(?<=\d),(?=\d{3}(?!\d))', '', open(f).read())))
 figs, missing = 0, []
 for h, nums in sections(en_text, ','):

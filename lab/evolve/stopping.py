@@ -27,7 +27,7 @@ takes it from FILE when it is this seed's, else computes it. "the next run gains
 import json, os, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-LEDGER = os.path.join(os.path.dirname(os.path.dirname(HERE)), 'results', 'stopping-series.md')
+import nbpath; LEDGER = nbpath.results('stopping-series.md')   # 768: the ledger is the notebook's (notebook/results/)
 KEYS = ('hv', 'fastest', 'smallest', 'memory', 'fastest32')
 NAME = dict(hv='the hypervolume', fastest='the fastest', smallest='the smallest', memory='the least memory',
             fastest32='the fastest at 32 bits')

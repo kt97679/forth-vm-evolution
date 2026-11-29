@@ -103,7 +103,7 @@ def run_all(eng, img, pw, core='core.fr', only=None):
     return out
 
 designs, recs = [], {}
-for fl in glob.glob(os.path.join(ROOT, 'results', '*.md')):
+for fl in __import__('nbpath').results_glob('*.md'):   # 768: master's results and the notebook's
     for l in open(fl):
         try: r = json.loads(l)
         except ValueError: continue

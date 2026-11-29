@@ -39,3 +39,8 @@ __pycache__/
 # pack tarballs to send back. lab/evolve/next-run.sh writes it and cleans
 # it (tools/clean-runs.sh). In the clone, never in git.
 /runs/
+
+# The private branch and the kit, checked out here as worktrees (Iteration 768, the history's switch):
+# never part of this branch
+notebook/
+kit/

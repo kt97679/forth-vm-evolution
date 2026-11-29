@@ -39,7 +39,7 @@ set -u
 CMD=${1:-}; CHAIN=${2:-}; NOWAIT=${3:-}
 [ -n "$CMD" ] && [ -d "$CHAIN" ] || { echo "usage: remote-checks.sh probe|start|gather|stop|clean CHAIN [nowait]" >&2; exit 2; }
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
-CONF=${REMOTES_FILE:-$REPO/lab/evolve/REMOTES}
+CONF=${REMOTES_FILE:-$( [ -d "${NOTEBOOK:-$REPO/notebook}/run" ] && echo "${NOTEBOOK:-$REPO/notebook}/run/REMOTES" || echo "$REPO/lab/evolve/REMOTES")}   # 768: notebook/run/ after the switch
 SSH=${SSH:-ssh}; SCP=${SCP:-scp}
 O="-o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=auto -o ControlPath=/tmp/fve-ssh-%C -o ControlPersist=120"   # 379: one connection a host
 R=$CHAIN/remote

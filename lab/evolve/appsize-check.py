@@ -93,7 +93,7 @@ try:
     print('appsize-check: 5 the cross-run tools: %d of %d right (%s)' % (sum(five.values()), len(five), ', '.join(k for k, v in five.items() if not v) or 'all'), flush=True)
     if not QUICK:
         # ---- 2: the translator's images of the ten, from their genomes
-        t674 = open(os.path.join(ROOT, 'results', 'generic-apps-674.md')).read().split('## What each construct costs')[0]
+        t674 = open(__import__('nbpath').results('generic-apps-674.md')).read().split('## What each construct costs')[0]   # 768: the notebook's
         tabs = re.split(r'\n\| system \| sim16', t674)[1:3]
         want = {c: {m.group(1): [int(x.replace(',', '')) for x in m.groups()[1:]] for m in re.finditer(r'\n\| ([\w-]+) \| ([\d,]+) \| ([\d,]+) \| ([\d,]+) \| ([\d,]+) \|', tab)}
                 for c, tab in zip((8, 4), tabs)}

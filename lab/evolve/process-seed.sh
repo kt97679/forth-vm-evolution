@@ -11,6 +11,7 @@
 set -u
 [ $# -ge 1 ] || { sed -n '2,9p' "$0"; exit 2; }
 REPO=$(cd "$(dirname "$0")/../.." && pwd); EV=$REPO/lab/evolve
+NB=${NOTEBOOK:-$REPO/notebook}   # 768 (the history's switch): the ledgers and the lists are the notebook's
 A=$(readlink -f "$1"); OUT=${2:-/tmp/process}
 rm -rf "$OUT"; mkdir -p "$OUT"; cd "$OUT" || exit 1
 tar xzf "$A" 2> unpack.log || { echo "process-seed: cannot unpack $A (unpack.log)"; exit 1; }
@@ -38,7 +39,7 @@ if [ -n "$SP" ]; then
     python3 "$EV/review-checks.py" fail32 "$SP/db.jsonl" > fail32.txt 2>&1
     p ""; p "## review-checks.py fail32 (fail32.txt) - the 32-bit failures by cause"; p '```'; head -8 fail32.txt >> "$S"; p '```'
     VN=$(echo "$SP" | sed -n 's|.*-seed\([0-9][0-9]*\)-[^/]*/pack$|\1|p')   # 576: the seed pack's name - the line can start with another step (seed 85's: "experiment ... then seed 85")
-    python3 "$EV/review-checks.py" votes "$SP/report.md" ${VN:+--seed "$VN"} --db "$SP/db.jsonl" --ledger "$REPO/results/gene-votes.md" > votes.txt 2>&1   # 532: the front from the records
+    python3 "$EV/review-checks.py" votes "$SP/report.md" ${VN:+--seed "$VN"} --db "$SP/db.jsonl" --ledger "$NB/results/gene-votes.md" > votes.txt 2>&1   # 532: the front from the records
     p ""; p "## review-checks.py votes (votes.txt) - the gene votes, with results/gene-votes.md (appended at step 6)"; p '```'; head -3 votes.txt | cut -c1-400 >> "$S"; p '```'
     # Iteration 573: the confirmation run (GOALS.md step 2) - no series run. next-run.sh strips a line's words (carryall,
     # widths, noevolved, random) before it writes the chain's line - seed 83's reads "seed 83 9h then ..." - so the word is
@@ -61,33 +62,33 @@ if [ -n "$SP" ]; then
         p ""; p "## portable.py (portable.txt) - the portable run beside the portable designs found before it (portable-plan-602.md)"; p '```'; grep -v '^|---' portable.txt | cut -c1-300 >> "$S"; p '```'
         LT=$(ls "$OUT"/*-loadtest-*/pack/loadtest.md 2> /dev/null | tail -n 1)
         if [ -n "$LT" ]; then                  # the chain's re-measure of the 282 found before, beside dream and the Tegra
-            python3 "$EV/final-pick.py" "$REPO/results/portable-front-seed86.md" "$LT" $(ls "$C"/remote/*/out.json 2> /dev/null) --json portablepick.json > portablepick.txt 2>&1
+            python3 "$EV/final-pick.py" "$NB/results/portable-front-seed86.md" "$LT" $(ls "$C"/remote/*/out.json 2> /dev/null) --json portablepick.json > portablepick.txt 2>&1
             p ""; p "## final-pick.py (portablepick.txt, portablepick.json) - the portable designs found before, re-measured on the three machines"; p '```'; grep -v '^|---' portablepick.txt | cut -c1-260 >> "$S"; p '```'
         else p ""; p "## final-pick.py on the portable designs - not run: no loadtest pack in the chain"; fi
     elif [ -f "$OUT/random" ]; then        # 573: the random-search baseline (GOALS.md step 4) - no series run; values, not a test
         python3 "$EV/baseline.py" "$SP/db.jsonl" --seed "$VN" > baseline.txt 2>&1
         p ""; p "## baseline.py (baseline.txt) - GOALS.md step 4: the random run beside the series"; p '```'; grep -v '^|---' baseline.txt | cut -c1-300 >> "$S"; p '```'
-        CA=$(ls "$REPO"/results/candidates-final-seed*.md 2> /dev/null | tail -n 1); LT=$(ls "$OUT"/*-loadtest-*/pack/loadtest.md 2> /dev/null | tail -n 1)
+        CA=$(ls "$NB"/results/candidates-final-seed*.md 2> /dev/null | tail -n 1); LT=$(ls "$OUT"/*-loadtest-*/pack/loadtest.md 2> /dev/null | tail -n 1)
         if [ -n "$CA" ] && [ -n "$LT" ]; then            # GOALS.md step 3: the set from the chain's re-measures
             python3 "$EV/final-pick.py" "$CA" "$LT" $(ls "$C"/remote/*/out.json 2> /dev/null) --json finalpick.json > finalpick.txt 2>&1
             p ""; p "## final-pick.py (finalpick.txt, finalpick.json) - GOALS.md step 3 from the re-measures: $(basename "$CA"), the chain's loadtest, $(ls "$C"/remote/*/out.json 2> /dev/null | wc -l) hosts"
             p '```'; grep -v '^|---' finalpick.txt | cut -c1-260 >> "$S"; p '```'
         else p ""; p "## final-pick.py - not run: the candidates ${CA:-none}, the chain's loadtest ${LT:-none}"; fi
     else
-    python3 "$EV/stopping.py" "$SP/db.jsonl" ${VN:+--seed "$VN"} --ledger "$REPO/results/stopping-series.md" > stopping.txt 2>&1   # Iteration 554
+    python3 "$EV/stopping.py" "$SP/db.jsonl" ${VN:+--seed "$VN"} --ledger "$NB/results/stopping-series.md" > stopping.txt 2>&1   # Iteration 554
     p ""; p "## stopping.py (stopping.txt) - GOALS.md's stopping rule, with results/stopping-series.md (appended at step 6)"; p '```'; cut -c1-500 stopping.txt >> "$S"; p '```'
     fi
     if [ -n "${VN:-}" ]; then     # Iteration 746: the scale against the last run (scalecheck.py), then this run's extract for the next
-        PG=; for x in "$REPO"/results/gen0/seed*.jsonl.gz; do n=$(basename "$x" | sed -n 's/^seed\([0-9]*\)\.jsonl\.gz$/\1/p')
+        PG=; for x in "$NB"/results/gen0/seed*.jsonl.gz; do n=$(basename "$x" | sed -n 's/^seed\([0-9]*\)\.jsonl\.gz$/\1/p')
             [ -n "$n" ] && [ "$n" -lt "$VN" ] && { [ -z "$PG" ] || [ "$n" -gt "$PN" ]; } && { PG=$x; PN=$n; }; done
         if [ -n "$PG" ]; then python3 "$EV/scalecheck.py" "$PG" "$SP/db.jsonl" > scalecheck.txt 2>&1
             p ""; p "## scalecheck.py (scalecheck.txt) - seed $PN's generation 0 against this run's, the designs carried into both: one series reads 0.99-1.01 (seeds 95 -> 96 0.998); outside, a step carries into the stopping rule's speeds"; p '```'; cut -c1-300 scalecheck.txt >> "$S"; p '```'
         else p ""; p "## scalecheck.py - not run: no earlier results/gen0/seed*.jsonl.gz"; fi
-        python3 "$EV/scalecheck.py" --extract "$SP/db.jsonl" "$REPO/results/gen0/seed$VN.jsonl.gz" >> scalecheck.txt 2>&1 || p "scalecheck.py --extract failed (scalecheck.txt)"
+        python3 "$EV/scalecheck.py" --extract "$SP/db.jsonl" "$NB/results/gen0/seed$VN.jsonl.gz" >> scalecheck.txt 2>&1 || p "scalecheck.py --extract failed (scalecheck.txt)"
     fi
     python3 "$EV/lifted.py" "$SP/db.jsonl" > lifted.txt 2>&1   # Iteration 557: the freezes lifted at 556, on the true front
     p ""; p "## lifted.py (lifted.txt) - the freezes lifted at 556 on the true front; prediction 556"; p '```'; grep -v '^|---' lifted.txt | cut -c1-300 >> "$S"; p '```'
-    python3 "$EV/review-checks.py" rules "$SP/report.md" ${VN:+--seed "$VN"} --db "$SP/db.jsonl" --ledger "$REPO/results/gene-votes.md" > rules.txt 2>&1   # Iteration 438
+    python3 "$EV/review-checks.py" rules "$SP/report.md" ${VN:+--seed "$VN"} --db "$SP/db.jsonl" --ledger "$NB/results/gene-votes.md" > rules.txt 2>&1   # Iteration 438
     p ""; p "## review-checks.py rules (rules.txt) - results/seed63-rules.md's rules, measured"; cut -c1-300 rules.txt | grep -v '^pinned' >> "$S"
 fi
 # 580 (the owner, 579): the final pick in two chains, neither with a seed step. Chain A re-measures
@@ -95,7 +96,7 @@ fi
 # Chain B re-measures the shortlist beside dream and the Tegra (REMOTES --also): final-pick.py with every host - the set.
 LTN=$(ls "$OUT"/*-loadtest-*/pack/loadtest.md 2> /dev/null | tail -n 1); IDS=$(sed -n 's/.*loadtest\.py --ids \([^ ]*\).*/\1/p' "$C/line" 2> /dev/null | head -1)
 if [ -z "$SP" ] && [ -n "$LTN" ] && [ -n "$IDS" ] && [ -f "$REPO/$IDS" ]; then
-    case $(basename "$IDS") in candidates-final-seed*) SL=$REPO/results/shortlist-$(basename "$IDS" | sed 's/^candidates-final-//'); WH="chain A - the shortlist to $(basename "$SL")" ;;
+    case $(basename "$IDS") in candidates-final-seed*) SL=$NB/results/shortlist-$(basename "$IDS" | sed 's/^candidates-final-//'); WH="chain A - the shortlist to $(basename "$SL")" ;;
                                *) SL=; WH="chain B - the final set, across machines" ;; esac
     python3 "$EV/final-pick.py" "$REPO/$IDS" "$LTN" $(ls "$C"/remote/*/out.json 2> /dev/null) --json finalpick.json ${SL:+--shortlist "$SL"} > finalpick.txt 2>&1
     p ""; p "## final-pick.py (finalpick.txt, finalpick.json) - $WH: $IDS, the chain's loadtest, $(ls "$C"/remote/*/out.json 2> /dev/null | wc -l) hosts"

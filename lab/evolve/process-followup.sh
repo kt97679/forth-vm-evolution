@@ -25,7 +25,10 @@ set -u
 N=${1:?N}; I=${2:?ITERATION}; ROLES=${3:?ROLES}
 A=${4:-$(ls -t /mnt/user-data/uploads/*forth-vm-evolution-chain-*[_.]tar.gz 2>/dev/null | head -n 1)}   # 675: any prefix
 cd "$(dirname "$0")/../.." || exit 1
-O=${OUT:-/tmp/followup}; D=${DEST:-results}; C=results/followup-seed$N.md; K=$D/chain-followup$N; F=$D/followup-pick-seed$N.md
+# 768 (the history's switch): the list (results/followup-seedN.md) is master's, the readings, the pick and the handoff the
+# notebook's - notebook/results/ (NOTEBOOK=)
+NB=${NOTEBOOK:-$PWD/notebook}
+O=${OUT:-/tmp/followup}; D=${DEST:-$NB/results}; C=results/followup-seed$N.md; K=$D/chain-followup$N; F=$D/followup-pick-seed$N.md
 die() { echo "process-followup: STOP - $*"; exit 1; }
 [ -f "$A" ] || die "no chain archive (ARCHIVE, or forth-vm-evolution-chain-*_tar.gz or .tar.gz in /mnt/user-data/uploads)"
 [ -f "$C" ] || die "no $C"
@@ -75,11 +78,11 @@ last=$(echo "$ss" | tail -n 1)
   echo
   cat "$O/pick.out"; } > "$F"
 cp "$O/pick.json" "$D/followup-pick-seed$N.json"         # 617: the next follow-up's PICK (portable-followup.py)
-python3 lab/evolve/followup-roles.py "$C" "$K" --roles "$ROLES" --handoff "${HANDOFF:-results/handoff-relf-657.md}" \
+python3 lab/evolve/followup-roles.py "$C" "$K" --roles "$ROLES" --handoff "${HANDOFF:-$NB/results/handoff-relf-657.md}" \
     ${PRED:+--predictions "$PRED"} > "$O/roles.txt" 2>&1 || die "followup-roles.py ($O/roles.txt)"   # 5.
-python3 lab/evolve/followup-roles.py "$C" "$K" --roles "$ROLES" --handoff "${HANDOFF:-results/handoff-relf-657.md}" --gain \
+python3 lab/evolve/followup-roles.py "$C" "$K" --roles "$ROLES" --handoff "${HANDOFF:-$NB/results/handoff-relf-657.md}" --gain \
     > "$O/gain.txt" 2>&1 || die "followup-roles.py --gain ($O/gain.txt)"                     # 6. (616) the rule after the follow-up
 { echo; echo "the pick: $F (OUT/pick.json); its set:"; grep '^| [0-9]' "$O/pick.out" | cut -c1-160 | head -n 16
   echo; cat "$O/roles.txt"; echo; cat "$O/gain.txt"; } >> "$S"
 cat "$S"
-echo "process-followup: DONE - $S; the readings $K, the pick $F; judge the roles, then results/followup-roles-seed$N.md"
+echo "process-followup: DONE - $S; the readings $K, the pick $F; judge the roles, then notebook/results/followup-roles-seed$N.md"

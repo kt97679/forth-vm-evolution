@@ -16,21 +16,29 @@
 # one not applied yet (results/queued-genes on results/pending, until chain A's processing applies that).
 set -u
 REPO=$(cd "$(dirname "$0")/.." && pwd); OUT=${1:-/tmp/batch-check}; Q=${PENDING:-results/pending}
+# 768 (the history's switch): the queues are the notebook's (notebook/pending/, notebook/results/queued-*; NOTEBOOK=) -
+# PENDING= and BASE= as before (results/pending, results/queued-x) or absolute; ORDER.md's `git apply` lines name a
+# patch by any of its paths, and each is taken from the queue's own directory
+NB=${NOTEBOOK:-$REPO/notebook}
+qdir() { case $1 in /*) echo "$1" ;; *) NOTEBOOK=$NB python3 "$REPO/lab/evolve/nbpath.py" path "$1" ;; esac; }
+qpatches() { sed -n 's|^ *git apply \([^ ]*\.patch\).*|\1|p' "$1/ORDER.md" | while read -r x; do echo "$1/$(basename "$x")"; done; }
+QD=$(qdir "$Q")
 rm -rf "$OUT"; mkdir -p "$OUT"; T=$OUT/tree
 say() { echo "batch-check: $*" | tee "$OUT/summary"; }
 git clone -q "$REPO" "$T" || { say "the clone failed"; exit 1; }
 cd "$T" || exit 1
-[ -f "$Q/ORDER.md" ] || { say "no batch in $Q - nothing to test"; exit 0; }
+[ -f "$QD/ORDER.md" ] || { say "no batch in $Q - nothing to test"; exit 0; }
 B=${BASE:-}; nb=0
 if [ -n "$B" ]; then
-    [ -f "$B/ORDER.md" ] || { say "BASE=$B: no batch there"; exit 1; }
-    for p in $(sed -n "s|^ *git apply \\($B/[^ ]*\\.patch\\).*|\\1|p" "$B/ORDER.md"); do
+    BD=$(qdir "$B")
+    [ -f "$BD/ORDER.md" ] || { say "BASE=$B: no batch there"; exit 1; }
+    for p in $(qpatches "$BD"); do
         git apply "$p" 2> "$OUT/apply.log" || { say "$p (BASE) does not apply ($OUT/apply.log)"; exit 1; }
         nb=$((nb + 1))
     done
 fi
 n=0
-for p in $(sed -n "s|^ *git apply \\($Q/[^ ]*\\.patch\\).*|\\1|p" "$Q/ORDER.md"); do
+for p in $(qpatches "$QD"); do
     # Iteration 501: a patch that adds conflict markers applies cleanly - the after-seed-68 engine patch carried one from
     # its 475 rebase to 486 (results/applied-after-seed68/ORDER.md) - so markers are refused before applying.
     if grep -n '^+\(<<<<<<< \|=======$\|>>>>>>> \)' "$p" > "$OUT/markers.log"; then say "$p adds conflict markers ($OUT/markers.log)"; exit 1; fi
@@ -54,11 +62,11 @@ say "$verdict - $n2 applied to a fresh clone of $(git -C "$T" log --oneline -1 |
 # paragraph, made or replaced - and commits that file alone; until then a chat typed it and committed it, 11 times since
 # Iteration 500. Not when ORDER.md has edits not committed (the chat's prose in progress): then the line is printed.
 if [ "${RECORD:-0}" = 1 ]; then
-    C=$(git -C "$T" rev-parse --short HEAD); I=$(sed -n 's/^- master: Iteration \([0-9]*\).*/\1/p' "$REPO/HANDOFF.md" | head -n 1)
+    C=$(git -C "$T" rev-parse --short HEAD); I=$(sed -n 's/^- master: Iteration \([0-9]*\).*/\1/p' "$NB/HANDOFF.md" | head -n 1)
     G=$(sed -n 's/.*generators *ok *\([0-9]* paths\).*/\1/p' "$OUT/tests.log" | head -n 1)
     L="batch-check ($I, on $C - $n patches${B:+, after $B's $nb}): PASS - run-tests PASS (the generators: ${G:-?}), validate $vi of $va IDENTICAL, the jail PASS."
-    if ! git -C "$REPO" diff --quiet HEAD -- "$Q/ORDER.md"; then say "PASS - ORDER.md has edits not committed, so not recorded: $L"
-    elif python3 - "$REPO/$Q/ORDER.md" "$L" << 'PY'
+    if ! git -C "$NB" diff --quiet HEAD -- "$QD/ORDER.md"; then say "PASS - ORDER.md has edits not committed, so not recorded: $L"
+    elif python3 - "$QD/ORDER.md" "$L" << 'PY'
 import re, sys, textwrap
 p, line = sys.argv[1], sys.argv[2]; s = open(p).read()
 new = '\n'.join(textwrap.wrap(line, 120)) + '\n'
@@ -69,10 +77,10 @@ else:
     s = s[:a.end()] + '\n' + new + '\n' + s[a.end():].lstrip('\n')
 open(p, 'w').write(s)
 PY
-    then N=$(sed -n 's/^# The after-seed-\([0-9]*\) batch.*/\1/p' "$REPO/$Q/ORDER.md")
+    then N=$(sed -n 's/^# The after-seed-\([0-9]*\) batch.*/\1/p' "$QD/ORDER.md")
          [ -n "$N" ] && what="the after-seed-$N batch" || what="$Q"      # 710: a queue of another title
-         git -C "$REPO" commit -q -m "Iteration $I: $what checked (batch-check PASS on $C, $n patches${B:+ after $B's $nb})" -- "$Q/ORDER.md" &&
-             echo "batch-check: recorded in ORDER.md and committed - $(git -C "$REPO" log --oneline -1 | cut -c1-80)" >> "$OUT/summary"
+         git -C "$NB" commit -q -m "Iteration $I: $what checked (batch-check PASS on $C, $n patches${B:+ after $B's $nb})" -- "$QD/ORDER.md" &&
+             echo "batch-check: recorded in ORDER.md and committed (notebook/) - $(git -C "$NB" log --oneline -1 | cut -c1-80)" >> "$OUT/summary"
     fi
 fi
 cd "$OUT" && rm -rf "$T"   # the patched clone is a scratch tree the handoff check would flag

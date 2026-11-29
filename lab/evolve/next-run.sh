@@ -94,6 +94,13 @@ repo_files() {
 die() { echo "next-run: $*" >&2; exit 1; }
 [ "$(id -u)" != 0 ] || die "not as root - the evolver refuses it (Iteration 10)"
 cd "$REPO" 2>/dev/null || die "no clone at $REPO - set REPO=..."
+# Iteration 768 (the history's switch): the run's configuration is the private branch's, checked out at notebook/ -
+# NEXT-RUN and REMOTES at notebook/run/ (lab/evolve/nbpath.py's map); a clone without notebook/run/ (before the switch,
+# a stand-in) keeps them in lab/evolve/. NOTEBOOK= another checkout (the tests).
+NB=${NOTEBOOK:-$REPO/notebook}
+if [ -d "$NB/run" ]; then NEXTRUN=$NB/run/NEXT-RUN; REMOTES_FILE=${REMOTES_FILE:-$NB/run/REMOTES}
+else NEXTRUN=$REPO/lab/evolve/NEXT-RUN; REMOTES_FILE=${REMOTES_FILE:-$REPO/lab/evolve/REMOTES}; fi
+export REMOTES_FILE
 running() { pgrep -f 'lab/evolve/evolve.py' >/dev/null 2>&1; }
 
 # ---- 1. the newest bundle, fast-forward only; then this script as pulled
@@ -130,8 +137,15 @@ if [ -z "${NEXT_RUN_PULLED:-}" ]; then
         printf '%s\n' "$changed" | sed 's/^/    /'
     fi
     say "pulling $b"
-    git fetch -q "$b" HEAD || die "cannot read $b"
-    git merge -q --ff-only FETCH_HEAD || die "$REPO has commits the bundle has not - not merging"
+    if [ -f kit/tools/pull-bundle.sh ]; then
+        # Iteration 768: every bundle through the kit's pull - master here, private at notebook/, shared at kit/, each
+        # checked before any moves (an old-history bundle refused); QUIET_PID: tools/quiet-check.sh does not count this
+        # script as the lab running
+        QUIET_PID=$$ RUNS=$RUNS sh kit/tools/pull-bundle.sh "$b" || die "the pull stopped - nothing was changed (its log: ~/.pull-bundle/)"
+    else
+        git fetch -q "$b" HEAD || die "cannot read $b"
+        git merge -q --ff-only FETCH_HEAD || die "$REPO has commits the bundle has not - not merging"
+    fi
     [ -f lab/evolve/next-run.sh ] || die "the pulled commit has no lab/evolve/next-run.sh"
     NEXT_RUN_PULLED=1 exec sh "$REPO/lab/evolve/next-run.sh" "$@"
 fi
@@ -143,9 +157,9 @@ fi
 # default of seed 4 started a second 38-minute seed 4 after a pull that only
 # wanted a comparison. The same command after every pull; the bundle says.
 if [ $# -eq 0 ]; then
-    [ -f lab/evolve/NEXT-RUN ] || die "no argument and no lab/evolve/NEXT-RUN - say a seed, compare or none"
-    set -- $(sed -n '/^[^#]/{p;q}' lab/evolve/NEXT-RUN)
-    say "lab/evolve/NEXT-RUN says: ${*:-none}"
+    [ -f "$NEXTRUN" ] || die "no argument and no $NEXTRUN - say a seed, compare or none"
+    set -- $(sed -n '/^[^#]/{p;q}' "$NEXTRUN")
+    say "${NEXTRUN#"$REPO"/} says: ${*:-none}"
 fi
 # Iteration 35: "A then B" - B starts when A has finished and packed, as if
 # given to this script by hand: one sitting for everything that needs the
@@ -339,7 +353,7 @@ if [ -z "${NEXT_RUN_DETACHED:-}" ]; then
         # Iteration 315: the remote checks' hosts tried here, where it is seen (lab/evolve/REMOTES)
         # 580: a chain with no seed step too, when a REMOTES line asks for designs by id (--also) - the final pick's chain B
         case " $* $THEN " in *" seed "*) sh lab/evolve/remote-checks.sh probe "$NEXT_RUN_CHAIN" || true ;;
-            *) if sed -n '/^[^#]/p' lab/evolve/REMOTES 2> /dev/null | grep -q -e '--also'; then
+            *) if sed -n '/^[^#]/p' "$REMOTES_FILE" 2> /dev/null | grep -q -e '--also'; then
                    sh lab/evolve/remote-checks.sh probe "$NEXT_RUN_CHAIN" || true; fi ;; esac
     fi
     case " ${TOOL:-} $THEN " in *" counters.py "*|*" missmap.py "*|*" clockcheck.py "*|*" loadtest.py "*)   # Iteration 294: missmap.py too; 545: clockcheck.py; 718: loadtest.py's counters
@@ -514,7 +528,8 @@ if [ "$MODE" = experiment ]; then
     for f in "$NAME.md" "$NAME.log" build.log tests.log validate.log jail.log; do   # 549: what is there - a missing log no failure
         if [ -f "$RUN/$f" ]; then cp "$RUN/$f" "$K/"; else echo "   no $f to pack"; fi; done
     lscpu > "$K/lscpu.txt" 2>&1 || true
-    { git log -1 --format='%H %s'; uname -a; cc --version 2>&1 | sed 1q; python3 --version 2>&1; echo "$WANT"; } > "$K/machine.txt"
+    { git log -1 --format='%H %s'; uname -a; cc --version 2>&1 | sed 1q; python3 --version 2>&1; echo "$WANT"
+      [ -e "$NB/.git" ] && echo "notebook: $(git -C "$NB" log -1 --format='%H %s')"; } > "$K/machine.txt"
     cp "${CHAINLOG:-$RUN/next-run.log}" "$K/next-run.log"   # Iteration 313: the chain's log so far
     repo_files "$K"                            # Iteration 85: the clone, listed
     P=${CHAIN:-$RUNS}${CHAIN:+/packs}/forth-vm-evolution-$NAME-$HEAD-$(uname -n)-$(date -u +%Y%m%d-%H%M%S).tar.gz
@@ -617,7 +632,8 @@ cp build/evolve/report.md build/evolve/db.jsonl evolve.log "$K/"
 [ ! -f build/evolve/remeasure32.json ] || cp build/evolve/remeasure32.json "$K/"     # Iteration 701: the 32-bit fastest, measured again
 for f in build tests validate jail; do [ ! -f "$RUN/$f.log" ] || cp "$RUN/$f.log" "$K/"; done
 lscpu > "$K/lscpu.txt" 2>&1 || true
-{ git log -1 --format='%H %s'; uname -a; cc --version 2>&1 | sed 1q; python3 --version 2>&1; echo "$WANT, $MODE"; } > "$K/machine.txt"
+{ git log -1 --format='%H %s'; uname -a; cc --version 2>&1 | sed 1q; python3 --version 2>&1; echo "$WANT, $MODE"
+  [ -e "$NB/.git" ] && echo "notebook: $(git -C "$NB" log -1 --format='%H %s')"; } > "$K/machine.txt"
 # results/ as the benchmarks here left it (step 1), every such stash
 s=$(git stash list | grep 'next-run: results/' | cut -d: -f1 || true)
 if [ -n "$s" ]; then

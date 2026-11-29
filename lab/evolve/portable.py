@@ -23,7 +23,7 @@ import importlib.util, json, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 a = sys.argv[1:]
 if not a or '--seed' not in a: sys.exit(__doc__)
-N = int(a[a.index('--seed') + 1]); led = a[a.index('--ledger') + 1] if '--ledger' in a else os.path.join(HERE, '..', '..', 'results', 'stopping-series.md')
+N = int(a[a.index('--seed') + 1]); led = a[a.index('--ledger') + 1] if '--ledger' in a else __import__('nbpath').results('stopping-series.md')   # 768: the notebook's
 app = '--append' in a; out = a[a.index('--front') + 1] if '--front' in a else None
 db = None if a[0].startswith('--') else a[0]
 if not db and not out: sys.exit(__doc__)
@@ -40,7 +40,7 @@ LP = [x for x in (json.loads(l) for l in open(stopping.LEDGER) if l.startswith('
 PR = sorted(x['portable'] for x in LP)
 for f in CF.pool_files([{'seed': k} for k in PR]): P.update(hv.load(f, E))       # 613: the earlier portable runs
 Q = {i: r for i, r in P.items() if r.get('genome') and not jit(r)}
-FS = os.path.join(HERE, '..', '..', 'results', 'final-set-chainsBCD-seed86.md')   # the final set's portable designs too, in-run:
+FS = __import__('nbpath').results('final-set-chainsBCD-seed86.md')   # 768: the notebook's   # the final set's portable designs too, in-run:
 FSP = []
 for l in open(FS):                                     # fb0d57c8a2 (104 KB) is seed 76's, outside the series' pool
     if l.startswith('{'):

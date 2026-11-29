@@ -72,7 +72,7 @@ print('\n'.join(out))
 try: _model = next(l.split(':', 1)[1] for l in open('/proc/cpuinfo') if l.startswith('model name')).split(' w/')[0]
 except (OSError, StopIteration): _model = platform.machine()
 host = re.sub(r'[^a-z0-9]+', '-', _model.lower()).strip('-')
-open(os.path.join(E.ROOT, 'results', 'c-baseline-%s.md' % host), 'w').write(
+open(__import__('nbpath').results('c-baseline-%s.md' % host), 'w').write(   # 768: the notebook's
     '# The Forth designs against the same benchmarks in C (lab/evolve/c-baseline.py)\n\n'
     'Milliseconds of CPU time, the median of %d runs, start-up subtracted; each design also as a multiple of C -O2. '
     'Host: %s. On the development VM timing is noisy (~10%%).\n\n' % (RUNS, platform.platform()) + '\n'.join(out) + '\n')

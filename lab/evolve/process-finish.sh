@@ -15,6 +15,9 @@
 set -u
 N=${1:?N}; I=${2:?ITERATION}; DRY=${3:-}
 cd "$(dirname "$0")/../.." || exit 1
+# 768 (the history's switch): the ledgers, the lists, NEXT-RUN, HANDOFF.md and PROGRESS.md are the notebook's -
+# notebook/ (NOTEBOOK=); the commit is two (tools/commit-trees.sh), the bundle the notebook's make-bundle.sh
+NB=${NOTEBOOK:-$PWD/notebook}; [ -d "$NB/results" ] || { echo "process-finish: STOP - no $NB/results - the private branch's checkout"; exit 1; }
 S=/tmp/process-checks/status; R=$(ls results/evolve-*-seed"$N".md 2>/dev/null | head -1)
 say() { echo "process-finish: $*"; }; die() { say "STOP - $*"; exit 1; }
 [ -n "$R" ] || die "no results/evolve-*-seed$N.md"
@@ -52,26 +55,26 @@ s = s.replace('[process-finish: the chain]', chain).replace('[process-finish: de
 open(r, 'w').write(s)
 PY
 say "1-2. every check passed${OPEN:+ but deaths-check - open, recorded}; the chain line and the deaths filled"
-T=$(grep -l 'TODO\|\[process-finish' "$R" "results/xcheck-seed$N.md" 2>/dev/null | tr '\n' ' ')                   # 3.
-C=$(ls results/compare-fronts-*.md 2>/dev/null | head -1)
+T=$(grep -l 'TODO\|\[process-finish' "$R" "$NB/results/xcheck-seed$N.md" 2>/dev/null | tr '\n' ' ')               # 3.
+C=$(ls "$NB"/results/compare-fronts-*.md 2>/dev/null | head -1)
 [ -z "$C" ] || ! awk '/^## Session /{s=""} {s=s $0 "\n"} END{printf "%s", s}' "$C" | grep -q TODO || T="$T $C (its newest session)"
 [ -z "$T" ] || die "TODO left in: $T"
 sh lab/evolve/process-records.sh "$N" "$I" || die "process-records.sh"                                               # 4.
-PD=/tmp/process; [ -f $PD/random ] || [ -f $PD/portable ] || [ -f $PD/confirmation ] || grep -q "^{\"seed\": $N," results/stopping-series.md ||
+PD=/tmp/process; [ -f $PD/random ] || [ -f $PD/portable ] || [ -f $PD/confirmation ] || grep -q "^{\"seed\": $N," "$NB/results/stopping-series.md" ||
     die "no stopping line for seed $N in results/stopping-series.md - stopping.py refused it (701: a curve and STRIKE apart?)"
 M=""                                                                                                                  # 5.
-grep -q "Scored at seed $N " results/predictions.md || M="$M results/predictions.md (\"Scored at seed $N\");"
-L=$(grep -v '^#' lab/evolve/NEXT-RUN | grep -v '^ *$' | head -n 1)
+grep -q "Scored at seed $N " "$NB/results/predictions.md" || M="$M notebook/results/predictions.md (\"Scored at seed $N\");"
+L=$(grep -v '^#' "$NB/run/NEXT-RUN" | grep -v '^ *$' | head -n 1)
 case $L in "seed $((N + 1)) "*|*" then seed $((N + 1)) "*|none*) ;;   # 575: or a later step; 582: or the final pick's chains (580)
     "experiment loadtest.py --ids results/candidates-final-seed$N.md"*|"experiment loadtest.py --ids results/shortlist-seed$N.md"*) ;;
+    "experiment loadtest.py --ids notebook/results/candidates-final-seed$N.md"*|"experiment loadtest.py --ids notebook/results/shortlist-seed$N.md"*) ;;
     "experiment loadtest.py --ids results/followup-seed$N.md"*) ;;   # 610: the portable run's follow-up (portable-followup.py)
-    *) M="$M lab/evolve/NEXT-RUN (its line: $L);" ;; esac
-grep -q "^- master: Iteration $I\.\$" HANDOFF.md || M="$M HANDOFF.md (\"- master: Iteration $I.\");"
-grep -q "^## Iteration $I " PROGRESS.md || M="$M PROGRESS.md (\"## Iteration $I\");"
+    *) M="$M notebook/run/NEXT-RUN (its line: $L);" ;; esac
+grep -q "^- master: Iteration $I\.\$" "$NB/HANDOFF.md" || M="$M notebook/HANDOFF.md (\"- master: Iteration $I.\");"
+grep -q "^## Iteration $I " "$NB/PROGRESS.md" || M="$M notebook/PROGRESS.md (\"## Iteration $I\");"
 [ -z "$M" ] || die "the chat's records missing:$M"
 say "3-5. nothing left to judge; the records written"
 [ "$DRY" = --dry ] && { say "--dry: nothing committed"; exit 0; }
 P=$(sed -n '1s/^# Seed [0-9]* on the .* - \(.*\) (Iteration [0-9]*)$/\1/p' "$R")
-git add -A && git commit -q -m "Iteration $I: seed $N processed - ${P:-see its results file}" || die "the commit"
-say "committed $(git log --oneline -1 | cut -c1-100)"
-sh tools/make-bundle.sh /mnt/user-data/outputs 2>&1 | tail -n 3
+sh tools/commit-trees.sh "Iteration $I: seed $N processed - ${P:-see its results file}" || die "the commit"
+sh "$NB/tools/make-bundle.sh" /mnt/user-data/outputs 2>&1 | tail -n 3

@@ -23,35 +23,41 @@ set -u
 I=${1:?ITERATION}; A=${2:-$(ls -t /mnt/user-data/uploads/*forth-vm-evolution-chain-*[_.]tar.gz 2>/dev/null | head -n 1)}   # 675: any prefix, the newest; 699: _tar.gz or .tar.gz
 cd "$(dirname "$0")/../.." || exit 1
 O=/tmp/process-run; mkdir -p "$O"; S=$O/status; : > "$S"
+# 768 (the history's switch): the batch waits in notebook/pending/ (NOTEBOOK=); ORDER.md's lines name results/pending/
+# (before the switch) or notebook/pending/ - both read as the notebook's
+NB=${NOTEBOOK:-$PWD/notebook}
+patches() { sed -n 's|^ *git apply \(results/pending/[^ ]*\.patch\).*|\1|p; s|^ *git apply \(notebook/pending/[^ ]*\.patch\).*|\1|p' "$NB/pending/ORDER.md" | sed "s|^results/pending/|$NB/pending/|; s|^notebook/pending/|$NB/pending/|"; }
 st() { echo "$* $(date +%T)" >> "$S"; }
 die() { st "STOP - $*"; exit 1; }
 if [ "${FROM:-}" = checks ]; then                                 # 561: a cut-off run resumed at the checks
     ls /tmp/process/*-seed[0-9]*-*/pack/db.jsonl > /dev/null 2>&1 || die "FROM=checks: no /tmp/process - run it whole"
-    [ ! -d results/pending ] || [ -n "$(git log --format=%h -1 --grep='batch applied')" ] || die "FROM=checks: a batch waits unapplied"
+    [ ! -d "$NB/pending" ] || [ -n "$(git log --format=%h -1 --grep='batch applied')" ] || die "FROM=checks: a batch waits unapplied"
     st "START again from the checks at $(git rev-parse --short HEAD)"
 else
 [ -f "$A" ] || die "no chain archive (ARCHIVE, or forth-vm-evolution-chain-*_tar.gz or .tar.gz in /mnt/user-data/uploads)"
+[ -d "$NB/results" ] || die "no $NB/results - the private branch's checkout (kit/tools/project.sh setup)"
 [ -z "$(git status --porcelain -- engine forth tools lab results)" ] || die "the tree has changes - commit or stash them first (cut off after its drafts: FROM=checks)"
+[ -z "$(git -C "$NB" status --porcelain -- results pending)" ] || die "notebook/ has changes - commit them first (cut off after its drafts: FROM=checks)"
 st "START $(basename "$A") at $(git rev-parse --short HEAD)"
 sh lab/evolve/process-seed.sh "$A" > "$O/process-seed.log" 2>&1 || die "process-seed.sh (process-seed.log)"
 st "summary - /tmp/process/summary.md: $(tail -n 1 "$O/process-seed.log")"
 python3 lab/evolve/draft-results.py --iteration "$I" > "$O/draft.log" 2>&1 || die "draft-results.py (draft.log)"
 st "drafted - $(grep -c '' "$O/draft.log") files: $(grep -o 'results/[^ ]*' "$O/draft.log" | tr '\n' ' ')"
 PRE=; N=$(ls -d /tmp/process/*-seed[0-9]*-* | sed -n 's/.*-seed\([0-9]*\)-.*/\1/p' | head -n 1)
-T=; [ -d results/pending ] && for p in $(sed -n 's|^ *git apply \(results/pending/[^ ]*\.patch\).*|\1|p' results/pending/ORDER.md); do
+T=; [ -d "$NB/pending" ] && for p in $(patches); do
     git apply -R --check "$p" 2> /dev/null || T="$T $p"; done          # applied already (by hand, once): skipped
 # 563: patches over the same lines reverse no more once a later one is on - the convention's commit says applied, as
 # process-records.sh reads it
 [ -z "$T" ] || [ -z "$(git log --format=%h -1 --grep="the after-seed-$N batch applied")" ] || T=
-if [ -d results/pending ] && [ -z "$T" ]; then
+if [ -d "$NB/pending" ] && [ -z "$T" ]; then
     C=$(git log --format=%h -1 --grep="the after-seed-$N batch applied"); PRE=$(git rev-parse --short "$C^" 2> /dev/null)
     st "the batch applied already, at ${C:-?} - not again"
-elif [ -d results/pending ]; then
+elif [ -d "$NB/pending" ]; then
     PRE=$(git rev-parse --short HEAD)
     sh tools/batch-check.sh > "$O/batch-check.log" 2>&1; L=$(cat /tmp/batch-check/summary 2>/dev/null)
     st "batch-check - $(echo "$L" | cut -c1-160)"
     case $L in "batch-check: PASS"*) ;; *) die "batch-check did not pass - /tmp/batch-check" ;; esac
-    P=$(sed -n 's|^ *git apply \(results/pending/[^ ]*\.patch\).*|\1|p' results/pending/ORDER.md)
+    P=$(patches)
     for p in $P; do
         git apply --index "$p" || die "$p does not apply to master"
         ! git diff --cached --name-only | grep -qx forth/kernel.4 || die "$p changes forth/kernel.4 - reseed by hand (tools/reseed.sh), commit, then process-checks.sh"

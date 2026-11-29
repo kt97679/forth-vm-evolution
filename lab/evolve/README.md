@@ -129,6 +129,7 @@ is the evolver's development history, phase by phase, then iteration by iteratio
 - `names-check.py` - names-check.py [IDS...] - word names in UTF-8, defined and then compiled
 - `chainctl.py` - a chain of runs as one thing (Iteration 313): next-run.sh's status, monitor and stop; the one archive a chain makes, whatever happened; progress lines.
 - `next-run.sh` - lab/evolve/next-run.sh [SEED | compare [ROUNDS] | experiment TOOL [ARGS] | none] - the next run on the laptop, in
+- `nbpath.py` - an old-layout path to its file since the history's switch (Iteration 768): master's, notebook/'s (drafts/, pending/, run/ renamed) or kit/'s - the replay's map; `path OLD`, `where`; NOTEBOOK= and KIT= override.
 - `remote-checks.sh` - the previous front measured on other machines alongside a seed chain (Iteration 315): hosts and modes in REMOTES; probe, start, gather into remote/HOST.md, stop; clean (628) empties each host's fve-xcheck at probe and gather; never costs the chain.
 - `remote-load.py` - each remote line's sessions against its host's load average, those over 2 on average named (Iteration 633: seed 90's dream line under a backup copy, found by hand at 630); in process-seed.sh's and process-followup.sh's summaries.
 - `chain-sessions.py` - a returned final-pick chain's readings laid out by session for final-pick.py --also-session; the final-pick line and msc's Tegra verdict printed (Iteration 595).

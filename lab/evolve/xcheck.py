@@ -260,7 +260,9 @@ if '--sample' in ARGS:
         # Iteration 430: and results/candidates-*.md - designs kept by id that no front holds (a rejected one's genome)
         # Iteration 740: and results/relf-designs-*.md - the roles' records: two holders (9b15ba26f7, 11f956db93) are in no
         # results file, and the laptop's database found them only while it was seed 96's (results/drafts/endgame-740.md)
-        for f in sorted(glob.glob(os.path.join(E.ROOT, 'results', 'evolve-*-seed*.md'))) + sorted(glob.glob(os.path.join(E.ROOT, 'results', 'candidates-*.md'))) + sorted(glob.glob(os.path.join(E.ROOT, 'results', 'relf-designs-*.md'))) + sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(src)), 'evolve-*-seed*.md'))):
+        # 768: the lists by id are the notebook's since the history's switch - nbpath.results_glob reads both trees
+        import nbpath
+        for f in sorted(glob.glob(os.path.join(E.ROOT, 'results', 'evolve-*-seed*.md'))) + nbpath.results_glob('candidates-*.md') + nbpath.results_glob('relf-designs-*.md') + sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(src)), 'evolve-*-seed*.md'))):
             for l in open(f):
                 if l.startswith('{"'):
                     try: r = json.loads(l)

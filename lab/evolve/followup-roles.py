@@ -41,6 +41,7 @@ opt = lambda n, d=None: a[a.index(n) + 1] if n in a else d
 CAND, SESS = a[0], a[1]
 R = dict(x.split('=', 1) for x in opt('--roles').split(','))
 HAND, PRED = opt('--handoff', 'results/handoff-relf-657.md'), opt('--predictions')
+if not os.path.exists(HAND): HAND = __import__('nbpath').path(HAND)   # 768: an old-layout path - the notebook's results
 GAIN, OUT0 = '--gain' in a, sys.stdout
 if GAIN: sys.stdout = io.StringIO()          # 616: every section computed, the rule's alone printed
 SOURCES = ('laptop64', 'laptop32', 'laptop64-loaded', 'laptop32-loaded', 'dream64', 'dream32', 'rage')
