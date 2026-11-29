@@ -3,4 +3,5 @@
 # speed half found the self-built image slower (TRANSLATOR=, Iteration 721); written by
 # tools/selfhost-ship.sh. NAME, then the check's reason. `make selfhost` and the tests skip these.
 fastest-x86-64 the gate's speed half, chain D (725) - 8-byte self / translator 1.046 median of 5 alternations (0.924-1.080)
+fastest-x86-32 the gate's speed half, the gate's chain (769) - 4-byte self / translator 1.033 median of 5 alternations (0.991-1.086)
 small-jit the gate's speed half, chain D (725) - 4-byte self / translator 1.036 median of 5 alternations (0.970-1.072)
