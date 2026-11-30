@@ -1,0 +1,44 @@
+#!/bin/sh
+# tools/designs-standalone-check.sh [NAME...] - each design's directory stands alone (Iteration 774, the owner: each
+# winning design in its own directory, self-hosted, usable without forth-vm-evolution). Each designs/NAME (default all
+# ten) copied alone into an empty directory, then there: no `..` path and no absolute path into a repository in its
+# Makefile or scripts; make (forth), make forth32, make test (every engine built), make tight; make forth-libc where its
+# Makefile has it; make selfhost selfhost32 where it has them (a design TRANSLATOR-BUILT names has none - said); make
+# forth-arm for a clang design without the JIT, run under qemu-arm when there is one (a GCC design's is built on the ARM
+# host by its own GCC - said, not built). One line a design; exit 1 if any failed. As the build user, from the top.
+# About a minute a design (the self-hosting): run it detached for all ten.
+set -u
+cd "$(dirname "$0")/.." || exit 1
+NAMES=${*:-$(cd designs && for d in */; do [ -f "$d/record.json" ] && echo "${d%/}"; done)}
+W=$(mktemp -d) || exit 1
+trap 'rm -rf "$W"' EXIT
+fail=0
+for n in $NAMES; do
+    [ -f "designs/$n/Makefile" ] || { echo "$n: FAIL - no designs/$n"; fail=1; continue; }
+    A=$W/$n.alone; mkdir -p "$A"; cp -r "designs/$n" "$A/"; D=$A/$n; L=$W/$n.log; did=; bad=
+    ( cd "$D" && make -s clean > /dev/null 2>&1 )
+    leak=$(grep -n -E '(^|[^.])\.\./|/home/|forth-vm-evolution/' "$D/Makefile" "$D"/*.sh 2> /dev/null | grep -v '^[^:]*:[0-9]*:#' | head -n 1)
+    [ -z "$leak" ] || bad="$bad; a path outside it: $(echo "$leak" | cut -c1-80)"
+    step() {   # LABEL TARGET... - make in the copy, alone
+        if ( cd "$D" && make -s "$@" ) >> "$L" 2>&1; then did="$did $1"; else bad="$bad; make $* FAILED ($(tail -n 1 "$L" | cut -c1-60))"; fi
+    }
+    step forth forth; step forth32 forth32
+    grep -q '^forth-libc:' "$D/Makefile" && step forth-libc forth-libc
+    step test test; step tight tight
+    if grep -q '^selfhost:' "$D/Makefile"; then
+        step selfhost selfhost selfhost32
+        [ "$(grep -c ' ok - rebuilt from source byte for byte' "$L")" -ge 2 ] || bad="$bad; selfhost: not both widths ok"
+    elif grep -q "^$n " designs/TRANSLATOR-BUILT 2> /dev/null; then did="$did (translator-built: no selfhost)"
+    else bad="$bad; no selfhost rules, and TRANSLATOR-BUILT does not name it"; fi
+    if grep -q '^forth-arm:' "$D/Makefile"; then
+        if grep -q '^CCARM = clang' "$D/Makefile"; then
+            step forth-arm forth-arm
+            if [ -x "$D/forth-arm" ] && command -v qemu-arm > /dev/null; then
+                o=$(cd "$D" && printf ': SQ DUP * ; 7 SQ . BYE\n' | timeout 60 qemu-arm ./forth-arm image32.img 2>&1)
+                case $o in *49*) did="$did forth-arm-under-qemu" ;; *) bad="$bad; forth-arm under qemu-arm: $(echo "$o" | tail -n 1 | cut -c1-60)" ;; esac
+            fi
+        else did="$did (forth-arm: its GCC on the ARM host)"; fi
+    fi
+    if [ -z "$bad" ]; then echo "$n: ok -$did"; else echo "$n: FAIL${bad}"; fail=1; fi
+done
+exit $fail

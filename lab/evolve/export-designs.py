@@ -80,13 +80,19 @@ for name, i in PAIRS:
           '# about attributes and an RWX segment are expected.',
           '', 'CC = %s' % cc8, 'SRC = %s' % ' '.join('src/' + s for s in srcall), 'SRC32 = %s' % ' '.join('src32/' + s for s in src32), '',
           'all: forth', '', 'forth: $(SRC)', '\t' + rules[8][1], '', 'forth32: $(SRC32)', '\t' + rules[4][1].replace('$(CC)', '$(CC32)', 1), '', 'forth-libc: $(SRC)', '\t' + rules['libc'][1], '',
-          'tight: forth', '\tpython3 ../elf_tight.py forth   # optional: the file exactly as measured - no section headers or symbols', '',
-          'run: forth', '\t./forth image.img', '', 'clean:', '\trm -f forth forth32 forth-libc forth.tight', '', '.PHONY: all tight run clean', '']
+          'tight: forth', '\tpython3 elf_tight.py forth   # optional: the file exactly as measured - no section headers or symbols', '',
+          'test: forth', '\tsh test.sh   # each engine built here runs its image: a definition, THROW and CATCH, 30,000 ABORTs', '',
+          'run: forth', '\t./forth image.img', '', 'clean:', '\trm -f forth forth32 forth-libc forth.tight', '', '.PHONY: all tight test run clean', '']
     mk.insert(6, 'CC32 = %s' % rules[4][0])
     open(os.path.join(d, 'Makefile'), 'w').write('\n'.join(mk))
+    # 774 (the owner: each design usable without forth-vm-evolution): its own copies of what its Makefile and its
+    # checks run, and its licence - nothing outside the directory is read
+    TR = E.ROOT if hasattr(E, 'ROOT') else os.getcwd()
+    for src, dst in (('tools/elf_tight.py', 'elf_tight.py'), ('tools/design-test.sh', 'test.sh'),
+                     ('tools/design-licence.txt', 'LICENCE.md'), ('vendor/sod32/LICENSE', 'COPYING')):
+        shutil.copy(os.path.join(TR, src), os.path.join(d, dst))
     made.append((name, i, rules))
     print('%s (%s): src %d files, src32 %d, image %d bytes' % (name, i, len(srcall), len(src32), os.path.getsize(os.path.join(d, 'image.img'))), flush=True)
-shutil.copy(os.path.join(E.ROOT if hasattr(E, 'ROOT') else os.getcwd(), 'tools', 'elf_tight.py'), os.path.join(OUT, 'elf_tight.py'))
 # the check: a fresh directory holding only OUT; each engine from its Makefile, then tightened as build() does
 # (tools/elf_tight.py: the loaded bytes, nothing after them) - byte for byte the lab's
 bad = 0; T = tempfile.mkdtemp(prefix='export-check-'); shutil.copytree(OUT, os.path.join(T, 'designs'))
@@ -98,7 +104,7 @@ for name, i, rules in made:
         ctx = E.at_width(E.WIDTH4) if cell == 4 else __import__('contextlib').nullcontext()
         with ctx: eng, img = E.build(E.canon(R[i]['genome']), lab)
         if False: pass
-        if r.returncode == 0 and os.path.exists(p): subprocess.run(['python3', os.path.join(T, 'designs', 'elf_tight.py'), p, p + '.tight'], check=True)
+        if r.returncode == 0 and os.path.exists(p): subprocess.run(['python3', os.path.join(T, 'designs', name, 'elf_tight.py'), p, p + '.tight'], check=True)
         same = r.returncode == 0 and os.path.exists(p + '.tight') and sha(p + '.tight') == sha(eng)
         print('  %s %s: %s' % (name, target, 'the lab\'s bytes' if same else 'DIFFERS - %s' % (r.stderr.strip()[-200:] or 'other bytes')), flush=True)
         bad += not same; shutil.rmtree(lab, ignore_errors=True)

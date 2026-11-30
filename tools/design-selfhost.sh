@@ -1,16 +1,18 @@
 #!/bin/sh
-# designs/selfhost.sh ENGINE IMAGE GENES SRC - `make selfhost` and `make selfhost32` in a design's directory (Iteration
-# 675; results/drafts/selfhost-plan-666.md, phase 5): the image rebuilt from its source. ENGINE runs IMAGE, which
-# cross-compiles a new image from ../forth/ - the kernel, the overlays GENES names, extend.4 and cross-cv8.4, the CV8
-# cross compiler - with GENES, the design's genes as Forth; the new image must be IMAGE byte for byte. A JIT design's
-# engine knows its image's layout (SRC/vm-jit-ops.h's JIT_NWENDS, jit_wends and JIT_W_ lines): the lines the cross
-# compiler writes for the new image must be SRC's. Exit 1 on any difference. In the repository the lab's own check,
-# with the evolver's gate, is tools/selfhost-check.sh; tools/selfhost-ship.sh made these images.
+# selfhost.sh ENGINE IMAGE GENES SRC - `make selfhost` and `make selfhost32` in a design's directory: the image rebuilt
+# from its source by the design's own engine. ENGINE runs IMAGE, which cross-compiles a new image from this directory's
+# forth-src/ - the kernel, the overlays GENES names, extend.4 and cross-cv8.4, the CV8 cross compiler - with GENES, the
+# design's genes as Forth; the new image must be IMAGE byte for byte. A JIT design's engine knows its image's layout
+# (SRC/vm-jit-ops.h's JIT_NWENDS, jit_wends and JIT_W_ lines): the lines the cross compiler writes for the new image
+# must be SRC's. Exit 1 on any difference. Nothing outside the design's directory is read: copy the directory anywhere.
+# (forth-vm-evolution's tools/design-selfhost.sh, Iteration 774; the designs' shared ../selfhost.sh and ../forth/ from
+# 675 to 773. In that repository the lab's own check, with the evolver's gate, is tools/selfhost-check.sh.)
 set -u
 H=$(pwd) N=$(basename "$(pwd)") E=$1 I=$2 G=$3 S=$4
+[ -d forth-src ] || { echo "selfhost: $N $I FAIL - no forth-src/ here (run it in the design's directory)"; exit 1; }
 D=$(mktemp -d) || exit 1
 trap 'rm -rf "$D"' EXIT
-cp ../forth/*.4 "$D/" && cp "$G" "$D/genes.4" || exit 1
+cp forth-src/*.4 "$D/" && cp "$G" "$D/genes.4" || exit 1
 ( cd "$D" && printf 'S" extend.4" INCLUDED\nS" genes.4" INCLUDED\nS" cross-cv8.4" INCLUDED\n' |
     timeout 300 "$H/$E" "$H/$I" > log 2>&1 )
 [ -s "$D/cv8-self.img" ] || { echo "selfhost: $N $I FAIL - no image written:"; tail -n 3 "$D/log"; exit 1; }

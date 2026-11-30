@@ -17,6 +17,20 @@ Then type Forth - names in upper case, `BYE` to leave:
 
 One design: `make portable-knee`, or `make` in its directory. A file: `./forth image.img < program.fth`.
 
+Each design's directory stands alone: copy it anywhere and build, test and self-host it there - nothing outside it is
+read. It carries its engine's C, its images and their Forth source (`forth-src/`, `genes.4`), its checks (`test.sh`,
+`selfhost.sh`), its licence (`LICENCE.md`, `COPYING`) and a `README.md` of its own:
+
+    cp -r designs/portable-knee /tmp && cd /tmp/portable-knee && make && make test && make selfhost
+
+Their READMEs, generated from what each directory holds (tools/design-readme.py): `best-all-round/README.md`,
+`fastest-x86-32/README.md`, `fastest-x86-64/README.md`, `least-memory/README.md`, `portable-arm/README.md`,
+`portable-fastest/README.md`, `portable-knee/README.md`, `portable-small/README.md`, `small-jit/README.md`,
+`smallest/README.md`. Their licences, the same text in each (tools/design-licence.txt): `best-all-round/LICENCE.md`,
+`fastest-x86-32/LICENCE.md`, `fastest-x86-64/LICENCE.md`, `least-memory/LICENCE.md`, `portable-arm/LICENCE.md`,
+`portable-fastest/LICENCE.md`, `portable-knee/LICENCE.md`, `portable-small/LICENCE.md`, `small-jit/LICENCE.md`,
+`smallest/LICENCE.md`.
+
 ## Which to use
 
 Speed is CPU time against the hand-made s6 the search started from, so lower is faster - 0.159 is 6.3 times s6's
@@ -72,8 +86,10 @@ designs are 25 pages each; least-memory is faster in every class (0.845 against 
   designs without the JIT; `make libc` from the top builds them all.
 - `make forth32` - 4-byte cells (`./forth32 image32.img`); needs 32-bit support (gcc-multilib); `make 32` from the top.
 - `make tight` - the file exactly as measured: the same loaded bytes, without section headers or symbols (python3).
+- `make test` - each engine built in the directory runs its image: a definition, THROW and CATCH across the JIT's
+  levels, 30,000 uncaught ABORTs (`test.sh`); `make test` from the top runs it in all ten.
 - `make selfhost` (`make selfhost32`) - the image rebuilt from its source by its own engine: `image.img` runs the CV8
-  cross compiler (`forth/cross-cv8.4`) on the kernel and overlays in `forth/` with the design's genes (`genes.4`,
+  cross compiler (`forth-src/cross-cv8.4`) on the kernel and overlays in `forth-src/` with the design's genes (`genes.4`,
   `genes32.4`), and the image it writes must be `image.img` byte for byte (`selfhost.sh`); `make selfhost` from the
   top checks all ten at both widths - all but those `TRANSLATOR-BUILT` names, if any.
 

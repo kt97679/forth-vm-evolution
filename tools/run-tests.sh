@@ -592,26 +592,29 @@ for w in 64 32; do
 done
 
 # Iteration 675 (phase 5, results/drafts/selfhost-plan-666.md): each design's shipped image rebuilt from its source
-# (designs/forth/, its genes) by its own engine, byte for byte, at both widths - `make selfhost selfhost32`, two
-# designs at a time. And the check can fail (prompts/15): in a copy of smallest, one byte of image.img flipped, then
-# one gene changed (G-HOTCALLS 32 -> 31: one call fewer made a one-byte call) - each must FAIL.
+# (the design's own forth-src/ and genes) by its own engine, byte for byte, at both widths - `make selfhost selfhost32`,
+# two designs at a time. 774 (each design stands alone): each in a copy of its directory alone, and `make test` there
+# too - every engine it builds runs its image (a translator-built design: that alone, named). And the check can fail
+# (prompts/15): in a copy of smallest, one byte of image.img flipped, then one gene changed (G-HOTCALLS 32 -> 31: one
+# call fewer made a one-byte call) - each must FAIL.
 echo
-echo "the designs rebuilt from source (make selfhost; designs/selfhost.sh):"
+echo "the designs, each copied alone, rebuilt from source and tested (make selfhost selfhost32 test):"
 SH=$(mktemp -d)
 TB="$ROOT/designs/TRANSLATOR-BUILT"     # 714: designs shipped with the converter's images (tools/selfhost-ship.sh) - named, not rebuilt
 for d in "$ROOT"/designs/*/; do [ -f "$d/record.json" ] && basename "$d"; done |
-    xargs -P 2 -I{} sh -c 'if grep -q "^$2 " "$4" 2> /dev/null; then echo 0 > "$3/$2.rc"; echo translator-built > "$3/$2.tb"
-        else make -s -C "$1/designs/$2" selfhost selfhost32 > "$3/$2.log" 2>&1; echo $? > "$3/$2.rc"; fi' x "$ROOT" {} "$SH" "$TB"
+    xargs -P 2 -I{} sh -c 'mkdir -p "$3/alone" && cp -r "$1/designs/$2" "$3/alone/" || { echo 1 > "$3/$2.rc"; exit 0; }
+        if grep -q "^$2 " "$4" 2> /dev/null; then echo translator-built > "$3/$2.tb"; make -s -C "$3/alone/$2" test > "$3/$2.log" 2>&1
+        else make -s -C "$3/alone/$2" selfhost selfhost32 test > "$3/$2.log" 2>&1; fi; echo $? > "$3/$2.rc"' x "$ROOT" {} "$SH" "$TB"
 for f in "$SH"/*.rc; do
     n=$(basename "$f" .rc)
-    if [ -f "$SH/$n.tb" ]; then
+    if [ -f "$SH/$n.tb" ] && [ "$(cat "$f")" = 0 ]; then
         printf '  %-17s ok     %s\n' "$n" "translator-built, named: $(grep "^$n " "$TB" | cut -d' ' -f2- | cut -c1-80)"
     elif [ "$(cat "$f")" = 0 ] && [ "$(grep -c ' ok - rebuilt' "$SH/$n.log")" = 2 ]; then
         printf '  %-17s ok     %s\n' "$n" "$(grep ' ok - rebuilt' "$SH/$n.log" | sed 's/.* bytes//; s/^; its JIT layout.*/both widths, the JIT layouts too/' | head -1 | sed 's/^$/both widths/')"
-    else printf '  %-17s FAIL   %s\n' "$n" "$(grep FAIL "$SH/$n.log" | head -1 | cut -c1-100)"; rc=1; fi
+    else printf '  %-17s FAIL   %s\n' "$n" "$( (grep FAIL "$SH/$n.log" || tail -n 1 "$SH/$n.log") | head -1 | cut -c1-100)"; rc=1; fi
 done
 nd=$(ls "$SH"/*.rc 2> /dev/null | wc -l); [ "$nd" -eq 10 ] || { printf '  %-17s FAIL   %s of 10 designs checked\n' designs "$nd"; rc=1; }
-P=$SH/plant; mkdir -p "$P"; cp -r "$ROOT/designs/smallest" "$ROOT/designs/forth" "$ROOT/designs/selfhost.sh" "$P/"
+P=$SH/plant; mkdir -p "$P"; cp -r "$ROOT/designs/smallest" "$P/"     # 774: the design alone - it needs nothing beside it
 cp "$P/smallest/image.img" "$P/good.img"
 python3 -c "import sys; b = bytearray(open(sys.argv[1], 'rb').read()); b[-1] ^= 1; open(sys.argv[1], 'wb').write(b)" "$P/smallest/image.img"
 o1=$(make -s -C "$P/smallest" selfhost 2>&1) && c1=missed || c1=caught

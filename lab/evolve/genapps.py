@@ -125,9 +125,9 @@ def run(sysname, app, mode):
 R = {'cells': a.cells, 'relf': RCOMMIT, 'rounds': a.rounds, 'apps': apps, 'systems': {}, 'when': time.strftime('%Y-%m-%d %H:%M')}
 for s, (kind, cmd) in SYS.items():
     e = {'engine': os.path.getsize(cmd[0]), 'image': os.path.getsize(cmd[1]) if len(cmd) > 1 else None, 'apps': {}}
-    if kind == 'lab':     # the engine as packed (designs/elf_tight.py), as the lab and relf's report count it
+    if kind == 'lab':     # the engine as packed (tools/elf_tight.py; each design's elf_tight.py), as the lab and relf's report count it
         tmp = os.path.join(W, 'tight')
-        if subprocess.run([sys.executable, os.path.join(ROOT, 'designs', 'elf_tight.py'), cmd[0], tmp], stdout=subprocess.DEVNULL,
+        if subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'elf_tight.py'), cmd[0], tmp], stdout=subprocess.DEVNULL,
                           stderr=subprocess.DEVNULL).returncode == 0: e['engine_tight'] = os.path.getsize(tmp)
     for app in apps:
         _, o1 = run(s, app, 'size'); _, o2 = run(s, app, 'count')

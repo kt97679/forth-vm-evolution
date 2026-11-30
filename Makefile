@@ -1,8 +1,9 @@
 # forth-vm-evolution: the search's winning Forth designs, built from source - designs/README.md.
 # `make` builds every one (x86-64 Linux); `make NAME` one; `make libc` the portable ones with the C library, for any
 # other host; `make 32` the 4-byte-cell engines (gcc-multilib); `make test` builds and runs each; `make selfhost` each
-# image rebuilt from its source (designs/forth/, its genes) by its own engine, byte for byte, at both widths - all
-# but those designs/TRANSLATOR-BUILT names, if any: their images are the converter's.
+# image rebuilt from its source (the design's own forth-src/ and genes) by its own engine, byte for byte, at both widths -
+# all but those designs/TRANSLATOR-BUILT names, if any: their images are the converter's. Each designs/NAME stands
+# alone (Iteration 774): its Makefile reads nothing outside it - this one only runs theirs.
 
 DESIGNS = fastest-x86-64 fastest-x86-32 best-all-round small-jit portable-fastest portable-arm portable-knee portable-small least-memory smallest
 PORTABLE = portable-fastest portable-arm portable-knee portable-small least-memory smallest
@@ -22,7 +23,7 @@ arm:
 	for d in $(DESIGNS); do $(MAKE) -C designs/$$d forth32 || exit 1; done
 
 test: all
-	sh designs/test.sh $(DESIGNS)
+	fail=0; for d in $(DESIGNS); do $(MAKE) -s -C designs/$$d test || fail=1; done; exit $$fail
 
 selfhost:
 	for d in $(DESIGNS); do if grep -q "^$$d " designs/TRANSLATOR-BUILT 2> /dev/null; then \

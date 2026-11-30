@@ -47,7 +47,7 @@ for path in sys.argv[1:]:
         gm[s] = gmean(rr)
         print('| %s | ' % s + ' | '.join('%.3f' % S[s]['apps'][a]['run'] for a in apps) +
               ' | %.3f | %.3f | %.0f | %.1f |' % (gmean(rr), gmean(r6), 1000 * sum(S[s]['apps'][a]['load_med'] for a in apps), 1000 * S[s]['start']))
-    print('\n**The whole system for one application** - the engine (as the lab packs it, where it can: designs/elf_tight.py),'
+    print('\n**The whole system for one application** - the engine (as the lab packs it, where it can: tools/elf_tight.py),'
           ' the kernel image, and brainless\'s code; bytes:\n')
     print('| system | engine | kernel image | brainless\'s code | together |')
     print('|---|---:|---:|---:|---:|')

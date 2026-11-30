@@ -9,7 +9,10 @@ workload's image byte for byte), then over the selection workloads by evolve.mea
 round), K alternations (self first, then the translator first, ...), at 8- and 4-byte cells. Per design and width the
 ratio of the geometric means, self / translator: the median over the alternations and its range. The gate's reading:
 at most 1.02 (the roles' 2 % speed rule) keeps the self-built image. A chain's laptop step - NEXT-RUN's `experiment
-selfhost-speed.py` (next-run.sh passes every database here: files, unused). One JSON line a design at the end."""
+selfhost-speed.py` (next-run.sh passes every database here: files, unused). One JSON line a design at the end.
+--rebuilt (Iteration 774; the owner: each winner self-hosted, "try to close the gap first"): the designs TRANSLATOR-BUILT
+names (or those named among them) are timed instead - each self-built in a scratch copy by tools/selfhost-ship.sh (its
+own engine, its self-built images, a JIT design's layout lines), designs/ untouched; the same ratio and gate."""
 import json, math, os, shutil, statistics, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(os.path.dirname(HERE)); D = os.path.join(ROOT, 'designs')
 A = sys.argv[1:]
@@ -17,6 +20,8 @@ def opt(n, d):
     if n not in A: return d
     i = A.index(n); v = A[i + 1]; del A[i:i + 2]; return v
 rounds, K = int(opt('--rounds', '10')), int(opt('--pairs', '5'))
+REBUILT = '--rebuilt' in A
+if REBUILT: A.remove('--rebuilt')
 names = [x for x in A if os.path.isdir(os.path.join(D, x))]
 sys.argv = ['x']; sys.path.insert(0, HERE)
 import evolve as E
@@ -25,10 +30,25 @@ tb = os.path.join(D, 'TRANSLATOR-BUILT')
 TB = {l.split()[0] for l in open(tb) if l.strip() and not l.startswith('#')} if os.path.exists(tb) else set()
 if not names: names = sorted(n for n in os.listdir(D) if os.path.exists(os.path.join(D, n, 'record.json')))
 skip = [n for n in names if n in TB]; names = [n for n in names if n not in TB]
+DIR = {}                                                   # 774: a design's directory when not designs/'s
+if REBUILT:                                                # the translator-built, self-built in a scratch copy
+    import subprocess, tempfile
+    names, skip = skip, []
+    if not names: sys.exit('selfhost-speed: --rebuilt - no translator-built design among those named')
+    SB = tempfile.mkdtemp(prefix='selfspeed-rebuilt-')
+    for n in names: shutil.copytree(os.path.join(D, n), os.path.join(SB, n))
+    r = subprocess.run(['sh', os.path.join(ROOT, 'tools', 'selfhost-ship.sh'), SB] + names, cwd=ROOT, capture_output=True, text=True,
+                       env=dict(os.environ, TRANSLATOR=''))   # all checked anew: no speed ruling carried
+    sys.stderr.write(r.stdout[-3000:] + r.stderr[-2000:])
+    if r.returncode != 0 or os.path.exists(os.path.join(SB, 'TRANSLATOR-BUILT')):
+        sys.exit('selfhost-speed: --rebuilt - tools/selfhost-ship.sh did not self-build them all (%s)' % SB)
+    for n in names: DIR[n] = SB
+    import atexit; atexit.register(shutil.rmtree, SB, True)   # the scratch copy goes at the end (kept on a failed build)
 gm = lambda t: math.exp(sum(math.log(t[w]) for w in E.WORK_SEL) / len(E.WORK_SEL))
 print('# The self-hosting gate\'s speed half (lab/evolve/selfhost-speed.py, Iteration 720)\n')
-print('%d designs, self-built against the translator\'s build, %d alternations of %d rounds over %s at both widths%s.\n'
-      % (len(names), K, rounds, ', '.join(E.WORK_SEL), '; translator-built, not timed: ' + ', '.join(skip) if skip else ''))
+print('%d designs, self-built against the translator\'s build, %d alternations of %d rounds over %s at both widths%s%s.\n'
+      % (len(names), K, rounds, ', '.join(E.WORK_SEL), '; translator-built, not timed: ' + ', '.join(skip) if skip else '',
+         '; --rebuilt: the translator-built, self-built in %s' % SB if REBUILT else ''))
 print('| design | id | 8-byte: self / translator, median (range) | 4-byte: self / translator, median (range) | gate |')
 print('|---|---|---|---|---|', flush=True)
 out = []
@@ -45,7 +65,7 @@ def pairs(es, is_, et, it, pw, r):
 for n in names:
     rec = json.load(open(os.path.join(D, n, 'record.json'))); i = rec['id']; row = {'name': n, 'id': i}
     for w, (eng, img) in (('8', ('forth', 'image.img')), ('4', ('forth32', 'image32.img'))):
-        es, is_ = os.path.join(D, n, eng), os.path.join(D, n, img); d = os.path.join(E.EV, 'selfspeed-%s-%s' % (n, w))
+        es, is_ = os.path.join(DIR.get(n, D), n, eng), os.path.join(DIR.get(n, D), n, img); d = os.path.join(E.EV, 'selfspeed-%s-%s' % (n, w))
         shutil.rmtree(d, ignore_errors=True)
         try:
             if not (os.path.exists(es) and os.path.exists(is_)): raise RuntimeError('no %s or %s - make, make 32 in designs/%s' % (eng, img, n))

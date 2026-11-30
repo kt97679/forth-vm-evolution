@@ -23,7 +23,10 @@ forth-libc: $(SRC)
 	$(CC) -O3 -fcf-protection=none -DENC=3 -DREG=1 -DFOLD=1 -DSCALE=0 -DVARSLOT=0 -DGUARD=1 -DDSKEW=2048 -DFSYS=2 -DREGPIN=2 -DSPEC=1 -DTAG2=1 -DT2WIDE=1 -DX_JIT=1 -DJITVAR=1 -DBFIND=1 -DJITX=1 -DJITLOOP=1 -DJITINL=1 -DJITMUL=1 -DJITDOES=1 -DJITEXEC=1 -DJITCFA=1 -DJITFUSE=1 -DJITTAIL=1 -DJITK=3 -DOPS10=1 -DX_FILL=1 -DX_FIND=1 -DX_HASH=1 -DX_IPLUS=1 -DX_NUMBERQ=1 -DX_PARSE=1 -DX_PLACE=1 -DX_SCAN=1 -DX_SKIP=1 -DX_SWAPADDI=1 -DX_THREADFIND=1 -DX_TONUMBER=1 -o forth-libc src/vm.c -I src -I src src/spn-stencils.c src/spn-markers.c -fno-asynchronous-unwind-tables
 
 tight: forth
-	python3 ../elf_tight.py forth   # optional: the file exactly as measured - no section headers or symbols
+	python3 elf_tight.py forth   # optional: the file exactly as measured - no section headers or symbols
+
+test: forth
+	sh test.sh   # each engine built here runs its image: a definition, THROW and CATCH, 30,000 ABORTs
 
 run: forth
 	./forth image.img
@@ -31,14 +34,14 @@ run: forth
 clean:
 	rm -f forth forth32 forth-libc forth.tight
 
-.PHONY: all tight run clean
+.PHONY: all tight test run clean
 
-# `make selfhost` (`selfhost32`): the image rebuilt from its source - ../forth/ and genes.4 (genes32.4) - must be
+# `make selfhost` (`selfhost32`): the image rebuilt from its source - forth-src/ and genes.4 (genes32.4) - must be
 # image.img (image32.img) byte for byte; written by tools/selfhost-ship.sh.
 selfhost: forth
-	sh ../selfhost.sh forth image.img genes.4 src
+	sh selfhost.sh forth image.img genes.4 src
 
 selfhost32: forth32
-	sh ../selfhost.sh forth32 image32.img genes32.4 src32
+	sh selfhost.sh forth32 image32.img genes32.4 src32
 
 .PHONY: selfhost selfhost32
