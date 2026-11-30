@@ -9,8 +9,9 @@ before the switch, in a document or a NEXT-RUN line, still finds its file:
   notebook/run/NEXT-RUN  lab/evolve/NEXT-RUN        notebook/run/REMOTES  lab/evolve/REMOTES
   notebook/<the same>    every other private path: results/* (the ledgers, the lists, the records by id), PROGRESS.md,
                          HANDOFF*.md, GOALS.md, RELF.md, article/, tools/publish/, the session tools
-  kit/<the same>         prompts/, tools/{wait-for,disposable,kit,project,pull-bundle,test-pull-bundle,test-project}.sh,
-                         tools/migrate/
+  kit/<the same>         prompts/, tools/{wait-for,kit,project,pull-bundle,test-pull-bundle,test-project}.sh
+  notebook/tools/        tools/disposable.sh, tools/migrate/ - the kit's until 771 (the owner: the kit trimmed), so
+                         kit/tools/disposable.sh and kit/tools/migrate/ of 768-770's documents map there too
 
 NOTEBOOK= and KIT= override the two directories (the tests; a scratch tree's batch-check); by default they are notebook/
 and kit/ at the repository's top. A public checkout has neither: notebook() is then a path that does not exist, and a
@@ -24,12 +25,14 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 PUBLIC_RESULTS = ('evolve-*.md', 'followup-seed*.md')          # the records master keeps (decision 1, Iteration 758)
 RENAMED = [('results/drafts/', 'drafts/'), ('results/pending/', 'pending/'),
            ('lab/evolve/NEXT-RUN', 'run/NEXT-RUN'), ('lab/evolve/REMOTES', 'run/REMOTES')]
-PRIVATE = ('PROGRESS.md', 'GOALS.md', 'RELF.md', 'INDEX.md', 'history-map.txt', 'tools/setup-sandbox.sh', 'tools/make-bundle.sh', 'tools/handoff-check.py')
+PRIVATE = ('PROGRESS.md', 'GOALS.md', 'RELF.md', 'INDEX.md', 'history-map.txt', 'tools/setup-sandbox.sh', 'tools/make-bundle.sh', 'tools/handoff-check.py',
+           'tools/disposable.sh')                                  # 771: disposable.sh and tools/migrate/ out of the kit
 PRIVATE_GLOBS = ('HANDOFF*.md',)
-PRIVATE_DIRS = ('article/', 'tools/publish/', 'results/')
-KIT_FILES = tuple('tools/%s' % f for f in ('wait-for.sh', 'disposable.sh', 'kit.sh', 'project.sh', 'pull-bundle.sh',
+PRIVATE_DIRS = ('article/', 'tools/publish/', 'tools/migrate/', 'results/')
+KIT_FILES = tuple('tools/%s' % f for f in ('wait-for.sh', 'kit.sh', 'project.sh', 'pull-bundle.sh',
                                             'test-pull-bundle.sh', 'test-project.sh'))
-KIT_DIRS = ('prompts/', 'tools/migrate/')
+KIT_DIRS = ('prompts/',)
+MOVED = [('kit/tools/disposable.sh', 'tools/disposable.sh'), ('kit/tools/migrate/', 'tools/migrate/')]   # 771: 768-770's kit paths
 
 
 def notebook():
@@ -59,12 +62,22 @@ def rel(old):
     return p
 
 
+def moved(p):
+    """771: a kit path of 768-770 whose file the notebook holds now -> its absolute path; else None."""
+    for a, b in MOVED:
+        if p == a or p.startswith(a): return os.path.join(notebook(), b + p[len(a):])
+    return None
+
+
 def path(old):
     """an old-layout path (relative to the top, or absolute under it) -> its absolute path now."""
     if os.path.isabs(old):
         r = os.path.relpath(old, ROOT)
-        if r.startswith('..') or r.startswith(('notebook/', 'kit/')): return old   # outside the tree, or new already
+        if r.startswith('..'): return old                                           # outside the tree
+        if r.startswith(('notebook/', 'kit/')): return moved(r) or old              # new already (771: or moved since)
         old = r
+    m = moved(old[2:] if old.startswith('./') else old)
+    if m: return m
     s = side(old)
     base = {'master': ROOT, 'private': notebook(), 'shared': kit()}[s]
     return os.path.join(base, rel(old))
