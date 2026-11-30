@@ -1,5 +1,9 @@
 # The gene pool: what is in, and what other VMs could add
 
+Citations below of results/... and results/drafts/... are the project's working notes - in its notebook since
+Iteration 768, not on this public branch - except results/evolve-*.md and results/followup-seed*.md, which are here
+(relf's reading, its Iteration 992). Each row's figures are the notes' summary of them.
+
 ## Adding a gene - one row (Iteration 276, prompts/17)
 
 A new gene is one call in lab/evolve/evolve.py: `gene(name, values, show, family,
@@ -107,7 +111,7 @@ as the record of what each does.
 | kernel words faster (`kfast`: 0, 1; Iteration 49; byte headers): NAME>BUF without its 32-byte zero fill, which the byte compare never reads (forth/cv8b-kfast.4) | this lab: every dispatch attributed to its word | 24-29% fewer dispatches on kernel, parse and corpus (results/kfast.md) |
 | scratch buffers out of the file (`bss`: 0, 1; Iteration 44): TIB, POCKET and INCLUDE-BUFFER live past the image's end, DP after them | this lab: an audit of a small image | 1,056-1,064 bytes (11-13%), no dispatch more (results/bss.md) |
 | rtloop compact (`rtloopall`: 0, 1; Iteration 43; retired at 1, 641 - rtloop means all eight since): with rtloop and all eight loop opcodes, a run-time loop compiler without fallbacks - one chain, one 12-byte table (forth/cv8-fuse-loopall.4) | this lab: rtloop's own bytes, priced word by word | 380-488 bytes of rtloop's ~470 on seed 8's front, the same speed (results/rtloopall.md) |
-| run-time loops (`rtloop`: 0, 1; Iteration 41): the compiler the image carries emits the design's loop opcodes - (DO) (LOOP) (+LOOP) (?DO) (LEAVE), I J UNLOOP - each where it has one, 16-bit operands, no padding (forth/cv8-fuse-loop.4 - this partial form retired at 641: no pooled-front design used it) | this lab: loop.fth's INNER, dumped | loop 2-4x faster, for about 6% of the image (results/rtloop.md); loop is selected since |
+| run-time loops (`rtloop`: 0, 1; Iteration 41): the compiler the image carries emits the design's loop opcodes - (DO) (LOOP) (+LOOP) (?DO) (LEAVE), I J UNLOOP - each where it has one, 16-bit operands, no padding (forth/cv8-fuse-loop.4 - this partial form retired at 641: no pooled-front design used it; the file removed at 656) | this lab: loop.fth's INNER, dumped | loop 2-4x faster, for about 6% of the image (results/rtloop.md); loop is selected since |
 | build artifacts left out (`lean`: 0, 1; Iterations 38-39): the compiler's X8 copies (calls and (POSTPONE)s to them go to X), the dump tool's words, dead shadowed words | this lab: the converter's own comment called the copies harmless | 12-16% of every CV8 image, 1,267-1,896 bytes on seed 6's front, no slower (results/lean.md) |
 | run-time immediates (`rtimm`: 0, 1, 2; Iteration 37; 2 - Iteration 175: without pairs, the overlay alone): with run-time fusion and spec imm, the compiler the image carries makes `n +` an ADDI and `SWAP n +` a SWAP+I in the code it writes (forth/cv8-fuse-imm.4) | this lab: fib's own code, dumped from a front design | fib 15% fewer dispatches, 17-27% faster, for 408-472 bytes (results/rtimm.md) |
 | one-byte calls (`hotcalls`: 0, 8, 16, 32): the far-call prefixes 0xE0-0xFF call the image's own words with the most call sites, through a table in the image's header; chosen per design by the converter, no profile | this lab's search (SEARCH-SPACE.md: a stranger), priced at Iteration 13 | a call one byte instead of two; the far form keeps 21 bits - 2 MB at scale 0 |

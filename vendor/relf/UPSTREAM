@@ -1,5 +1,5 @@
 url     https://github.com/kt97679/relf
-rev     origin/master
-commit  e6e7d4637e547f34c1eccb8fce5c7f953e46e0ce
+rev     92d49418cd563f3e5d3937dd85fe3677e77b794e
+commit  92d49418cd563f3e5d3937dd85fe3677e77b794e
 date    2026-11-14
 subject Iteration 944: the lab's questions answered - port/measure/, and 941-943's dispatch counts corrected.

@@ -65,7 +65,10 @@ def genes(name, args, eflags, out, cell=8, src=None, tout=''):
             cur += t + ' '
         if cur: out.append(text(cur))
         return out
-    L = ['\\ %s - %s\'s genes for forth/cross-cv8.4, written by lab/evolve/export-genes.py from the' % (os.path.relpath(out), name),
+    # 772 (relf 992): the file as it sits in the repository - a DESIGNS= directory elsewhere (/tmp/fz/designs) put its
+    # scratch path in every header
+    shown = os.path.join('designs', os.path.relpath(out, DS)) if os.path.abspath(out).startswith(os.path.abspath(DS) + os.sep) else os.path.relpath(out)
+    L = ['\\ %s - %s\'s genes for forth/cross-cv8.4, written by lab/evolve/export-genes.py from the' % (shown, name),
          '\\ options the evolver hands the translator (tools/layout.py) and the engine\'s flags. Include it before',
          '\\ cross-cv8.4: S" extend.4" INCLUDED  S" genes.4" INCLUDED  S" cross-cv8.4" INCLUDED',
          '\\ A list is a word giving its text ( --- c-addr u ), names and numbers each followed by one space.',
