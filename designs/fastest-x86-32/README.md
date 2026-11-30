@@ -17,11 +17,9 @@ nothing outside it is read. GPLv2 only (LICENCE.md; the text: COPYING).
 
 - `make test` - each engine built here runs its image: a definition, THROW and CATCH across interpreter levels, 30,000
   uncaught ABORTs.
-- Not self-built: image.img and image32.img are the project's converter's (tools/layout.py there) - the image it
-  compiles for itself ran 3.3 % slower than the converter's at 4-byte cells on the project's benchmark machine (the
-  median of 5 timed alternations, 0.991-1.086), and the project ships a self-built image only within 2 %. forth-src/
-  and genes.4 are their source all the same; the image the cross compiler makes from them is not byte for byte the
-  shipped one, so there is no `make selfhost` here (selfhost.sh would FAIL).
+- `make selfhost` (`make selfhost32`) - self-hosting: the engine runs the image, which compiles a new image from
+  source - forth-src/ (the kernel, the overlays the genes name, the CV8 cross compiler cross-cv8.4) and the design's
+  genes as Forth (genes.4, genes32.4); the new image must be image.img (image32.img) byte for byte.
 
 ## Files
 

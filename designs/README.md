@@ -47,7 +47,7 @@ peak resident.
 | `make` target | design | what it wins | x86-64 | x86-32 | ARMv7 | bytes | memory | JIT |
 |---|---|---|---|---|---|---|---|---|
 | `fastest-x86-64` | 9b15ba26f7 | fastest on x86-64 † | 0.159 | 0.183 | 0.434* | 53,615 | 252 KB | yes |
-| `fastest-x86-32` | d841faac97 | fastest on x86-32 | 0.169 | 0.175 | - | 45,131 | 172 KB | yes |
+| `fastest-x86-32` | d841faac97 | fastest on x86-32 ‡ | 0.169 | 0.175 | - | 45,131 | 172 KB | yes |
 | `best-all-round` | df097ba2e2 | best mean of x86-64, x86-32 and ARMv7 | 0.157 | 0.185 | 0.412* | 54,695 | 252 KB | yes |
 | `small-jit` | 15eda54ebd | smallest of the JIT designs | 0.218 | 0.233 | - | 36,456 | 188 KB | yes |
 | `portable-fastest` | 98c6caf339 | fastest without the JIT, by the mean | 0.300 | 0.309 | 0.298 | 34,605 | 120 KB | no |
@@ -65,6 +65,10 @@ in chain C; 0.83 % +/- 0.25 % with the two pooled, paired by session - and 0.74 
 closest to it 1.0-1.2 % pooled (Iteration 766: under the margin, the holder kept).
 least-memory: smallest reads the same 100 KB - memory is the peak resident set, counted in 4 KB pages, and the two
 designs are 25 pages each; least-memory is faster in every class (0.845 against 1.439 on x86-64).
+‡ The figures in the table are the converter's images', as the search measured them. fastest-x86-32's self-built
+image, the one shipped here, runs the same instructions (cachegrind) but read 2.4-2.9 % slower on the AMD Ryzen (1.029
+at 8-byte cells, 1.024 at 4-byte; 15 alternations) and within 1.5 % on an Intel Xeon: about 0.177 on x86-32, still the
+fastest (Iteration 775: the owner took the self-built over the 1.02 rule). The other nine read within 1.02.
 
 ## Builds
 
@@ -94,9 +98,9 @@ designs are 25 pages each; least-memory is faster in every class (0.845 against 
   top checks all ten at both widths - all but those `TRANSLATOR-BUILT` names, if any.
 
 Warnings about an optimize attribute and an RWX segment are expected. Each engine here is byte for byte the one the
-project measured once tightened, checked when these directories were generated - but for the self-built JIT design's
-layout lines (best-all-round's `src/vm-jit-ops.h`: `JIT_NWENDS`, `jit_wends`, `JIT_W_`), which describe the self-built
-image it ships.
+project measured once tightened, checked when these directories were generated - but for the JIT designs' layout lines
+(`src/vm-jit-ops.h`, `src32/vm-jit-ops.h`: `JIT_NWENDS`, `jit_wends`, `JIT_W_` in best-all-round, fastest-x86-64,
+fastest-x86-32 and small-jit), which describe the self-built images they ship.
 
 ## Where they come from
 
@@ -110,10 +114,10 @@ records file, one JSON object a line. Regenerate after a change to the project:
 
 in a built and validated tree (README.md, "Build and test").
 
-The images are self-built (Iteration 675): the project's converter
-(`tools/layout.py`) made the first image of each design, that image cross-compiled its successor from source, and
-the successor rebuilt itself byte for byte - 16-304 bytes smaller than the converter's; the converter's are the
-ones the search measured. `tools/selfhost-ship.sh designs` makes them, after `export-designs.py` and
-`lab/evolve/export-arm.py`.
-A design the cross compiler cannot yet build keeps the converter's images, and `TRANSLATOR-BUILT` here names it
-with the reason (`make selfhost` and the tests skip it); with no such design there is no such file.
+The images are self-built (Iteration 675): the project's converter (`tools/layout.py`) made the first image of each
+design, that image cross-compiled its successor from source, and the successor rebuilt itself byte for byte - 16-304
+bytes smaller than the converter's; the converter's are the ones the search measured. All ten since Iteration 775 (the
+last three after the speed check on the laptop - see ‡ above). `tools/selfhost-ship.sh designs` makes them, after
+`export-designs.py` and `lab/evolve/export-arm.py`. A design the cross compiler cannot yet build, or one ruled too
+slow self-built, keeps the converter's images, and `TRANSLATOR-BUILT` here names it with the reason (`make selfhost`
+and the tests skip it); with no such design there is no such file.
