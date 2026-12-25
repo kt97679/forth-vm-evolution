@@ -3,8 +3,10 @@
 # printed; THROW and CATCH across the JIT's levels (forth-vm-evolution's Iteration 672, relf's report - its Iteration
 # 942): a THROW in native code, or in an interpreter nested under it, whose CATCH is an outer interpreter's, goes on
 # after that CATCH - the C stack unwound to it - and an uncaught one, many times over, frees what it left. And what a
-# program can get wrong (776): a last line without its newline runs, -1 SPACES ends, a line over 255 characters, a THEN
-# without its IF and includes nested past their buffer are refused, with a message, and the next line runs. forth32 and
+# program can get wrong (776): a last line without its newline runs, -1 SPACES ends, a line over 256 characters, a THEN
+# without its IF and includes nested past their buffer are refused, with a message, and the next line runs. And relf's
+# four (777, its Iteration 1005): a file included from an EVALUATEd string leaves the including line whole, UNTIL and
+# LOOP alone are named as THEN is, a long unknown word is named, a line of just 256 characters runs. forth32 and
 # forth-libc too where they are built (forth-arm is another machine's). Nothing outside the design's directory is read.
 # (forth-vm-evolution's tools/design-test.sh, Iteration 774; designs/test.sh ran them all from the top until 773.)
 cd "$(dirname "$0")" || exit 1
@@ -12,7 +14,12 @@ N=$(basename "$(pwd)")
 fail=0
 leak=$(mktemp) || exit 1
 self=$(mktemp) || exit 1
-trap 'rm -f "$leak" "$self"' EXIT
+wide=$(mktemp) || exit 1
+ev=$(mktemp) || exit 1
+trap 'rm -f "$leak" "$self" "$wide" "$ev"' EXIT
+printf '12 .%80s\n' '' > "$wide"                                                 # an included line longer than what asks for it
+printf ': INC S" %s" INCLUDED ;\nS" INC" EVALUATE 1 . 2 . 3 .\n' "$wide" > "$ev"
+full=$(printf '%-255s.' '5 . 6')                                                # 256 characters
 printf 'S" %s" INCLUDED\n' "$self" > "$self"                                    # a file that includes itself
 long=$(i=0; while [ $i -lt 40 ]; do printf '1 DROP '; i=$((i + 1)); done)       # 280 characters
 { echo ': T ABORT ;'; i=0; while [ $i -lt 30000 ]; do echo T; i=$((i + 1)); done; echo '7 . BYE'; } > "$leak"
@@ -40,6 +47,16 @@ for e in forth forth32 forth-libc; do
 7 . BYE" || ok=0
     check $e $img then-alone '7 ' ': T THEN ;
 7 . BYE' || ok=0
+    check $e $img line-256 '5 6 ' "$full
+7 . BYE" || ok=0
+    check $e $img until-alone 'Incomplete control structure' ': T UNTIL ;
+7 . BYE' || ok=0
+    check $e $img loop-alone 'Incomplete control structure' ': T LOOP ;
+7 . BYE' || ok=0
+    check $e $img long-word 'Undefined word A-WORD-OF-MORE-THAN-THIRTY-ONE-CHARACTERS' 'A-WORD-OF-MORE-THAN-THIRTY-ONE-CHARACTERS
+7 . BYE' || ok=0
+    check $e $img include-evaluate '12 1 2 3 ' "S\" $ev\" INCLUDED
+7 . BYE" || ok=0
     check $e $img include-itself 'Includes too deep' "S\" $self\" INCLUDED
 7 . BYE" || ok=0
     out=$(timeout 120 ./$e $img < "$leak" 2>&1 | tail -n 1)

@@ -172,10 +172,10 @@ ALIGN
 
 : ;8 ( --- )
 \ Finish the current definition.
-  ?COMP LAST-OP @ DUP IF
+  ?COMP 0 STATE ! ?CSP LAST-OP @ DUP IF
     DUP C@ FOLD-OP IF SWAP C! ELSE 2DROP EXIT-OP OP, THEN
   ELSE DROP EXIT-OP OP, THEN
-  0 LAST-OP ! 0 STATE ! ?CSP REVEAL ; IMMEDIATE
+  0 LAST-OP ! REVEAL ; IMMEDIATE
 
 \ ---- control flow ---------------------------------------------------
 \ A branch operand is a signed 16-bit BYTE offset measured from the
@@ -198,7 +198,7 @@ ALIGN
 
 : <RESOLVE ( a-addr --- )
 \ Emit a branch operand jumping back to a-addr.
-  0 LAST-OP ! HERE - W, ;
+  ?ORIG 0 LAST-OP ! HERE - W, ;
 
 : BEGIN8 ( --- a-addr )
   ?COMP HERE ; IMMEDIATE
@@ -251,7 +251,7 @@ ALIGN
 : (S")8 ( --- c-addr u )  R> COUNT 2DUP + >R ;
 : (.")8 ( --- )  R> COUNT 2DUP TYPE + >R ;
 : (ABORT")8 ( f --- )
-  IF HANDLER @ IF -2 THROW THEN R> COUNT TYPE SPACE HERE COUNT DUP 32 U< AND TYPE CR -2 THROW
+  IF HANDLER @ IF -2 THROW THEN R> COUNT TYPE SPACE HERE COUNT 2DUP + C@ BL = AND TYPE CR -2 THROW
   ELSE R> COUNT + >R THEN ;
 : STRING,8 ( c-addr u --- )  DUP C, HERE OVER ALLOT SWAP MOVE ;
 
@@ -271,10 +271,10 @@ ALIGN
   ?COMP POSTPONE (DO) 'LEAVE @ HERE 0 'LEAVE ! ; IMMEDIATE
 
 : LOOP8 ( a-addr --- )
-  ?COMP OPERAND-ALIGN POSTPONE (LOOP) HERE - , RESOLVE-LEAVE 'LEAVE ! ; IMMEDIATE
+  ?COMP OPERAND-ALIGN POSTPONE (LOOP) ?ORIG HERE - , RESOLVE-LEAVE 'LEAVE ! ; IMMEDIATE
 
 : +LOOP8 ( a-addr --- )
-  ?COMP OPERAND-ALIGN POSTPONE (+LOOP) HERE - , RESOLVE-LEAVE 'LEAVE ! ; IMMEDIATE
+  ?COMP OPERAND-ALIGN POSTPONE (+LOOP) ?ORIG HERE - , RESOLVE-LEAVE 'LEAVE ! ; IMMEDIATE
 
 \ ---- ?DO and LEAVE ---------------------------------------------------
 \ (?DO) and (LEAVE) also carry an inline CELL operand, so they need the

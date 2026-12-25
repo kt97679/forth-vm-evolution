@@ -2043,7 +2043,8 @@ VARIABLE DPL
 
 : XINCLUDED ( c-addr u --- )
 \ Cross-compile a whole file - kernel.4's INCLUDED with CROSS-COMPILE in
-\ INTERPRET's place.
+\ INTERPRET's place. #SRC added as INCLUDE-FILE did until 777: right on an
+\ image from before that too, room to spare on one since.
   R/O OPEN-FILE ABORT" cross: can't open a file" DUP >R
   INCLUDE-POINTER @ >R SID @ >R SRC @ >R #SRC @ >R >IN @ >R
   #SRC @ INCLUDE-POINTER +! INCLUDE-POINTER @ SRC !

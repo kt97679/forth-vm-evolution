@@ -69,10 +69,10 @@ ALIGN
 
 : ;8 ( --- )
 \ cv8.4's, but folding by FOLD-TABLE.
-  ?COMP LAST-OP @ DUP IF
+  ?COMP 0 STATE ! ?CSP LAST-OP @ DUP IF
     DUP C@ FOLD-OP IF SWAP C! ELSE 2DROP EXIT-OP OP, THEN
   ELSE DROP EXIT-OP OP, THEN
-  0 LAST-OP ! 0 STATE ! ?CSP REVEAL ; IMMEDIATE
+  0 LAST-OP ! REVEAL ; IMMEDIATE
 
 \ BEGIN and DO make HERE a branch target without emitting anything
 \ there, so the next primitive must not fuse with the one before.

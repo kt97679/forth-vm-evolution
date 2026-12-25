@@ -33,7 +33,7 @@ for n in NAMES:
     L += ['- `make tight` - `./forth` exactly as measured: the loaded bytes, no section headers (python3).', '',
           '## Check it', '',
           '- `make test` - each engine built here runs its image: a definition, THROW and CATCH across interpreter levels,',
-          '  30,000 uncaught ABORTs, and what a program can get wrong - a last line without its newline, a line over 255'
+          '  30,000 uncaught ABORTs, and what a program can get wrong - a last line without its newline, a line over 256'
           ' characters, a THEN without its IF, a file that includes itself: refused with a message, the session going on.']
     if has('selfhost'):
         L += ['- `make selfhost` (`make selfhost32`) - self-hosting: the engine runs the image, which compiles a new image',

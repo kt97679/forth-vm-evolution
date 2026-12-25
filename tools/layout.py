@@ -459,7 +459,7 @@ if '--drop-dumptool' in ARGV:
           % (len(_tool), len(_shadow), ' '.join(w['n'] for w in _shadow) or '-', sum(w['e'] - w['link'] for w in _tool + _shadow)))
 
 # ---- scratch buffers out of the file (Iteration 44): --bss ----------
-# TIB, POCKET and INCLUDE-BUFFER are VARIABLEs with an ALLOT: 1,040 bytes
+# TIB, POCKET and INCLUDE-BUFFER are VARIABLEs with an ALLOT: 1,296 bytes
 # of every image that are only ever written before they are read. Each
 # becomes a word that pushes START + an offset past the image's end - a
 # LITOFF patched once the layout is known - and its parameter field moves
