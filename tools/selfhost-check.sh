@@ -51,9 +51,9 @@ cross "$IMG" "$D/A.img" || { echo "selfhost-check: FAIL - the translator-built $
 ENGA=$ENG J=
 if [ "$N" != s6 ] && grep -q "jit_wends" "$DS/$N/src/vm-jit-ops.h" 2>/dev/null; then
     # A JIT design: its engine for A, with A's layout in vm-jit-ops.h (the lines the design has)
-    S=src; E=forth; [ $W = 4 ] && { S=src32; E=forth32; }
+    S=src; E=forth; [ $W = 4 ] && { S=src32; E=forth32; [ -d "$DS/$N/src32" ] || S=src; }
     [ -s "$D/A.img.jit.h" ] || { echo "selfhost-check: FAIL - no JIT layout with A ($D/A.img.log)"; exit 1; }
-    mkdir -p "$D/eng"; cp -r "$DS/$N/Makefile" "$DS/$N/src" "$DS/$N/src32" "$D/eng/"
+    mkdir -p "$D/eng"; cp -r "$DS/$N/Makefile" "$DS/$N/src" "$D/eng/"; [ -d "$DS/$N/src32" ] && cp -r "$DS/$N/src32" "$D/eng/"
     python3 - "$D/eng/$S/vm-jit-ops.h" "$D/A.img.jit.h" <<'PYEOF' || exit 1
 import sys
 key = lambda l: 'jit_wends' if l.startswith('static const unsigned') and 'jit_wends[][2]' in l else ' '.join(l.split()[:2])   # 710: int or short

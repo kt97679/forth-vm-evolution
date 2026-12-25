@@ -1,76 +1,19 @@
-#define TR_TOP3 tos, CELL(dsp), CELL(dsp + CELL_BYTES)
 /*
- *  sod16.c - RelF's engine with SOD16 code: one 16-bit token per
- *  operation instead of one host cell.
+ *  vm.c - the engine of the Forth system in this directory (README.md): it loads image.img, the compiled Forth, and runs
+ *  its byte code - a computed-goto interpreter and a JIT compiler, jit.c, with the few operations that must be C.
  *
- *  DERIVED FROM relf.c, DELIBERATELY BY MINIMAL EDIT. The point of this
- *  file is how little of it differs. 64 of the 68 primitives are
- *  byte-for-byte identical to relf.c's, because a primitive's body does
- *  not depend on how code is represented - only on the stacks and
- *  memory, which are unchanged. Just four touch `ip`: exit, lit,
- *  branch, ?branch. Plus NEXT() and the boot sequence.
+ *  RelF - Relative Forth, based on SOD32 by L.C. Benschop. Copyright 2001 - 2005, Kirill Timofeev, kt97679@gmail.com.
+ *  The program is released under the GNU General Public License version 2 (COPYING). There is NO WARRANTY.
  *
- *  That is the argument for SOD16 as a change to this project rather
- *  than a rewrite of it, and it should stay true: if this file starts
- *  diverging from relf.c anywhere except the marked places, something
- *  has gone wrong.
- *
- *  WHAT CHANGED
- *
- *    NEXT()     reads a 16-bit token. t < 256 is a primitive index;
- *               t >= 256 is word number t-256, and the target comes
- *               from wordtab[] - one load, no base add, no shift.
- *    L_lit      operand is a 16-bit token, not a cell.
- *    L_branch   offset is in TOKEN units, signed 16-bit. Measured on
- *               the real image, zero branches need more than that.
- *    L_0branch  same.
- *    L_exit     unchanged - the return stack holds ip values either way.
- *
- *  WHAT IS NOT DONE YET
- *
- *    Loading. A token image's bodies are a different size from a cell
- *    image's, so every address in the dictionary moves: link fields,
- *    HERE, and anything a VARIABLE holds that points into the image.
- *    It BOOTS (Iteration 179). Both cell widths run every word that
- *    was compiled into the image: arithmetic, strings, HEX/DECIMAL,
- *    tick, and the whole pre-compiled shell.
- *
- *    It CANNOT COMPILE. `,` and `COMPILE,` write CELLS, so a new
- *    definition lays down cell-threaded code that this engine then
- *    reads as tokens. `: SQ DUP * ;` segfaults. Making the compiler
- *    emit tokens is the next piece, and it is the same work as
- *    GOALS.md's phase 3.
- */
-/*
- *  RelF - Relative Forth
- *  Based on SOD32 by L.C. Benschop
- *  Copyright 2001 - 2005, Kirill Timofeev, kt97679@gmail.com
- *  The program is released under the GNU General Public License version 2.
- *  There is NO WARRANTY.
- *
- *  Phase 5 engine (see GOALS.md): portable across every architecture the
- *  build's libc supports. Cell width is chosen at compile time to match
- *  the host's own pointer width (4 bytes on 32-bit hosts, 8 on 64-bit
- *  ones) - see GOALS.md, "load-bearing facts", for why cell width and
- *  host pointer width must match in this design. Images are native host
- *  endianness (little-endian only - see GOALS.md non-goals), not a
- *  portable on-disk format; a magic header records both cell width and
- *  a fixed tag, so a mismatched image fails cleanly instead of silently
- *  misbehaving. Dispatch is computed-goto threaded code (GCC/Clang
- *  "labels as values"), not a function-pointer table - see PROGRESS.md
- *  for why. kernel.img itself must be built for the same cell width as
- *  this binary (see README.md) - a 32-bit build needs its own image,
- *  cross-compiled with TARGET-CELL-BYTES set to 4 (see cross.4).
+ *  Changed since: this is forth-vm-evolution's engine/vm-lab.c - one source for every design its search tried - cut by
+ *  tools/trim-source.py to the code this design compiles, the binary the same byte for byte. Iteration N and results/...
+ *  in the comments are that project's log and notes.
  */
 
-#ifndef SYSC
 #define SYSC 1      /* the single-SYSCALL model, every engine (Iteration 147) */
-#endif
-#if SYSC
 #include <errno.h>      /* SYSCALL's -errno (Iteration 141) */
 #if defined(__i386__) || defined(__arm__)
 #include <sys/mman.h>   /* Iteration 325: mmap through the C library */
-#endif
 #endif
 #if SYSC && (defined(__i386__) || defined(__arm__))
 /* The image's numbers are x86-64 Linux's; i386's (and, Iteration 325, 32-bit ARM's) for the calls the shell's
@@ -80,7 +23,6 @@ static long sysc_i386(long n)
     switch (n) {
     case 39: return 20;   case 57: return 2;    case 33: return 63;   case 80: return 12;
 #if defined(__arm__)
-    case 231: return 248;                       /* exit_group: ARM's is not i386's */
 #else
     case 231: return 252;
 #endif
@@ -96,9 +38,6 @@ static long sysc_i386(long n)
 #endif
 #include <unistd.h>
 #include <sys/mman.h>
-#ifndef MAP_32BIT
-#define MAP_32BIT 0      /* Iteration 329: x86's alone - on a 32-bit ARM host every address is below 4 GB anyway */
-#endif
 #include <pwd.h>
 #include <sys/resource.h>
 #include <fcntl.h>
@@ -107,17 +46,7 @@ static long sysc_i386(long n)
 #include <string.h>
 #include <stdint.h>
 typedef uint16_t UNS16;   /* SOD16: a code token */
-#if X_JIT && JITRP && defined(__x86_64__)
-/* Iteration 465, the gene jitrp: the return-stack pointer handed to native code in a register (spn-stencils.c's
-   spn_rpr) - declared before every function, as GCC requires, so nothing in this file takes the register. */
-#ifndef JITRP_REG
-#define JITRP_REG "r15"
-#endif
-register uintptr_t spn_rpr __asm__(JITRP_REG);
-#define JIT_RP_GET() ((UNS64)spn_rpr)             /* 494: the return stack native code left - the register */
-#else
 #define JIT_RP_GET() ((UNS64)jit_rp)
-#endif
 
 extern char **environ;
 
@@ -129,35 +58,20 @@ extern char **environ;
 static int g_argc;
 static char **g_argv;
 
+#define HOSTCALL(n, a) SYSCALL6((n), (a)[0], (a)[1], (a)[2], (a)[3], (a)[4], (a)[5])
 #define FOLDBASE 128
 #define TOSCACHE 1
-#if ENC != 3
-#error "vm-lab-tos.c: its hand-written cached bodies are CV8's - compile it with -DENC=3"
-#endif
-#ifndef ESCAPE
 /*  ESCAPE: the 32 OS/libc primitives move behind ESC + a selector,
  *  which renumbers the primitive band. Both the engine and the
  *  translator (--escape) must agree, so this is off until the fault in
  *  BUF-ALLOC is found.  */
 #define ESCAPE 0
-#endif
-#ifndef DISPATCH256
 /*  DISPATCH256: no opcode-vs-call test at all. The table gets 256
  *  entries, every one with the top bit set pointing at do_call, so
  *  NEXT is load / increment / indirect jump. Suggested in review:
  *  the CPU should not have to learn whether this is a one- or
  *  two-byte instruction before it can jump. Costs 1 KB more table.  */
 #define DISPATCH256 0
-#endif
-#ifndef VARSLOT
-/*  VARSLOT: slot operands (VAR@/VAR!, the locals opcodes) are variable
- *  too. 0xxxxxxx + 1 byte is a 15-bit payload; 1xxxxxx + 2 bytes is
- *  23-bit. Without this a slot is a fixed 16 bits, so variables had to
- *  live in the first 512 KB (64-bit) / 256 KB (32-bit) while VARCALL
- *  let code span 32 MB - an asymmetry that fails silently.  */
-#define VARSLOT 1
-#endif
-#ifndef HOTCALLS
 /*  HOTCALLS (Iteration 14): one-byte calls. The far-call prefixes
  *  0xE0-0xFF become calls to up to 32 of the image's own words, whose
  *  image offsets the image's header carries (F_HOTCALLS), chosen per
@@ -165,43 +79,10 @@ static char **g_argv;
  *  far form keeps 0xC0-0xDF: 21 bits, 2 MB at scale 0. Priced at
  *  Iteration 13: 1-3% of the image, no dispatch removed.  */
 #define HOTCALLS 0
-#endif
-#ifndef TAG2
-/*  TAG2 (Iteration 65, FORMAT-TAG2.md): the two-bit tag, relf's planned
- *  format, decided with the owner. A byte's top two bits: 00 an opcode -
- *  64 of them, one the escape to 256 more - and 01, 10, 11 a call of 2,
- *  3, 4 bytes with a 14-, 22-, 30-bit byte offset from the image base: a
- *  1 GB code space. Which operation each code is, the design's profile
- *  decides (the converter writes vm-tag2-one.h and vm-tag2-esc.h). The
- *  dictionary's byte-header links take the same tag, read backwards.  */
-#define TAG2 0
-#endif
-#if TAG2 && (HOTCALLS || SCALE != 0 || ENC != 3)
-#error "TAG2: no one-byte hot calls, byte offsets (SCALE 0), CV8 only"
-#endif
-#if TAG2 && defined(MEMSIZE) && MEMSIZE > (1 << 30)
-#error "TAG2: a call reaches 1 GB from the image base - MEMSIZE at most that"
-#endif
-#ifdef HASHK   /* Iteration 729: the gene hashk - a chain from the name's v by ((v * K) >> 8) (forth/cv8-hashk.4) */
-#define CHAIN(v, t) ((((UNS64)(v) * (UNS64)HASHK) >> 8) & ((t) - 1))
-#else
 #define CHAIN(v, t) ((v) & ((t) - 1))
-#endif
-#if TAG2
 /*  A byte-header link, read backwards from the name: the byte before it
  *  carries the tag - 00 one byte (6 bits; 0 ends the thread), 01 two (14
  *  bits), 10 three (22), 11 four (30) - the bytes below it high to low.  */
-#ifdef CHAINORDER   /* Iteration 732: the gene chainorder - E0-FF a forward link, three bytes (forth/cv8t-chainorder.4) */
-#define PREVNFA(a) ({ UNS64 a__ = (a); UNS8 t__ = BYTE(a__ - 1); UNS64 d__;                  \
-    switch (t__ >> 6) {                                                                   \
-    case 0: d__ = t__; break;                                                             \
-    case 1: d__ = ((UNS64)(t__ & 63) << 8) | BYTE(a__ - 2); break;                        \
-    case 2: d__ = ((UNS64)(t__ & 63) << 16) | ((UNS64)BYTE(a__ - 2) << 8) | BYTE(a__ - 3); break; \
-    default: if (t__ & 32) { d__ = 0; a__ += ((UNS64)(t__ & 31) << 16) | ((UNS64)BYTE(a__ - 2) << 8) | BYTE(a__ - 3); break; } \
-             d__ = ((UNS64)(t__ & 31) << 24) | ((UNS64)BYTE(a__ - 2) << 16)                \
-                   | ((UNS64)BYTE(a__ - 3) << 8) | BYTE(a__ - 4); }                        \
-    (t__ >= 224) ? a__ : d__ ? a__ - d__ : 0; })
-#else
 #define PREVNFA(a) ({ UNS64 a__ = (a); UNS8 t__ = BYTE(a__ - 1); UNS64 d__;                  \
     switch (t__ >> 6) {                                                                   \
     case 0: d__ = t__; break;                                                             \
@@ -210,46 +91,13 @@ static char **g_argv;
     default: d__ = ((UNS64)(t__ & 63) << 24) | ((UNS64)BYTE(a__ - 2) << 16)                \
                    | ((UNS64)BYTE(a__ - 3) << 8) | BYTE(a__ - 4); }                        \
     d__ ? a__ - d__ : 0; })
-#endif
-#else
-/*  A byte-header link in CV8 (cv8b.4's NEXT-NFA8): its last byte, the one
- *  before the name - below 0x80 seven bits (0 ends the thread), below 0xC0
- *  fourteen, else twenty-two.  */
-#ifdef CHAINORDER   /* Iteration 732: the gene chainorder - F0-FF a forward link, three bytes (forth/cv8-chainorder.4) */
-#define PREVNFA(a) ({ UNS64 a__ = (a); UNS8 t__ = BYTE(a__ - 1);                               \
-    t__ < 128 ? (t__ ? a__ - t__ : 0)                                                     \
-    : t__ < 192 ? a__ - (((UNS64)(t__ & 63) << 8) | BYTE(a__ - 2))                        \
-    : t__ < 224 ? a__ - (((UNS64)(t__ & 31) << 16) | ((UNS64)BYTE(a__ - 2) << 8) | BYTE(a__ - 3)) \
-    : t__ < 240 ? a__ - (((UNS64)(t__ & 15) << 24) | ((UNS64)BYTE(a__ - 2) << 16)                 \
-             | ((UNS64)BYTE(a__ - 3) << 8) | BYTE(a__ - 4))                                 \
-    : a__ + (((UNS64)(t__ & 15) << 16) | ((UNS64)BYTE(a__ - 2) << 8) | BYTE(a__ - 3)); })   /* 732: F0-FF forward */
-#else
-#define PREVNFA(a) ({ UNS64 a__ = (a); UNS8 t__ = BYTE(a__ - 1);                               \
-    t__ < 128 ? (t__ ? a__ - t__ : 0)                                                     \
-    : t__ < 192 ? a__ - (((UNS64)(t__ & 63) << 8) | BYTE(a__ - 2))                        \
-    : t__ < 224 ? a__ - (((UNS64)(t__ & 31) << 16) | ((UNS64)BYTE(a__ - 2) << 8) | BYTE(a__ - 3)) \
-    : a__ - (((UNS64)(t__ & 31) << 24) | ((UNS64)BYTE(a__ - 2) << 16)                     \
-             | ((UNS64)BYTE(a__ - 3) << 8) | BYTE(a__ - 4)); })   /* 416: a fourth form, 29 bits */
-#endif
-#endif
 /*  The call form is variable: 10xxxxxx takes one more byte (14-bit payload), 11xxxxxx takes two
  *  (22-bit), decoded once on the shared call path (do_call). The fixed 15-bit form (VARCALL=0) and the
  *  per-handler call path (SHAREDCALL=0) were retired with s4, frozen (Iteration 592).  */
-#ifndef SIGNTEST
 /*  Measured in guest instructions (tools/lab/xarch, qemu): -3.6% on
  *  AArch64, -4.2% on RISC-V 64, +/-0.3% on x86, but +3.0% on ARMv7.  */
-#if defined(__arm__) && !defined(__aarch64__)
-#define SIGNTEST 0
-#else
 #define SIGNTEST 1
-#endif
-#endif
-#ifndef SPEC
-#define SPEC 0     /* 1: CV8 specialised opcodes 0x60-0x77 (CV8.md 10) */
-#endif
-#ifndef VMPUSH
 #define VMPUSH PUSH
-#endif
 #define UNS8 unsigned char /* byte access; width-independent */
 
 #if UINTPTR_MAX == 0xFFFFFFFFFFFFFFFFULL
@@ -262,8 +110,6 @@ typedef uint32_t UNS64; /* the VM's cell type - 4 bytes on this host */
 typedef int32_t  INT64;
 #define CELL_BYTES 4
 #define CELL_SHIFT 2
-#else
-#error "relf: unsupported pointer size (only 32-bit and 64-bit hosts are supported)"
 #endif
 
 /*  How much memory the VM gets: dictionary at the bottom, return and
@@ -281,9 +127,7 @@ typedef int32_t  INT64;
  *  reach - and it is a plain parameter: every reference in an image is
  *  relative, so raising it breaks nothing. Overridable at build time,
  *  and at run time with RELF_MEMSIZE (in MB).  */
-#ifndef MEMSIZE
 #define MEMSIZE (16 * 1024 * 1024)
-#endif
 /*  Room reserved for the return stack. Raised from 2048 in Iteration
  *  90: 2048 bytes is 256 cells, and each level of shell function
  *  recursion nests roughly a dozen Forth calls, so the return stack
@@ -304,11 +148,7 @@ static inline UNS64 LD16(UNS64 a) {
     const UNS8 *p = (const UNS8 *)(uintptr_t)a;
     return (UNS64)p[0] | (UNS64)p[1] << 8;
 }
-#if ENC == 3
 #define OPND16(a) LD16(a)
-#else
-#define OPND16(a) TOK(a)
-#endif
 static inline UNS64 LD32(UNS64 a) {
     const UNS8 *p = (const UNS8 *)(uintptr_t)a;
     return (UNS64)p[0] | (UNS64)p[1] << 8 | (UNS64)p[2] << 16 | (UNS64)p[3] << 24;
@@ -336,21 +176,10 @@ static UNS64 *wordtab;          /* absolute body addresses, malloc'd */
  *  nothing and moves nothing: dsp and rp start exactly where they
  *  always did, so S0/R0 and every saved image are unaffected.  */
 #define DSTACK_BYTES 262144
-#ifndef STACKSEP
-#if ENC == 3          /* the cv8 family only: sod16's and cpt16's compact encodings keep the stacks in reach (they crashed apart) */
 #define STACKSEP 1   /* Iteration 184 (the owner): the stacks in a chunk of their own; the dictionary in
                         a reservation of MEMMAX, committed as touched, that never moves - so it can grow
                         past MEMSIZE (addresses are absolute everywhere: a moved block would break them) */
-#else
-#define STACKSEP 0
-#endif
-#endif
-#ifndef MEMMAX
 #define MEMMAX (256u << 20)   /* within the jail's 1 GB of address space, and tag 2's 1 GB call reach */
-#endif
-#ifndef DSKEW
-#define DSKEW 0   /* Iteration 183: bytes the data stack starts lower - its top cells' page offsets apart from the return stack's (4K aliasing) */
-#endif
 
 /*
  *  Macroses for memory access. Plain native access, both cell- and
@@ -372,7 +201,6 @@ static UNS64 *wordtab;          /* absolute body addresses, malloc'd */
 typedef UNS64 __attribute__((aligned(1), may_alias)) UNS64U;
 #define CELLU(reg) (*(UNS64U*)(reg))
 #define BYTE(reg) (*(UNS8*)(reg))
-#if BFIND
 /*  Iteration 316, the gene bfind: THREAD-FIND's and (FIND)'s walk with fewer branches to
  *  mispredict ((FIND) was 9-13% of the interpreter-heavy runs' mispredictions,
  *  results/missmap-amd-ryzen-7-pro-8840hs.md). A candidate's count byte and first seven
@@ -385,25 +213,10 @@ typedef UNS64 __attribute__((aligned(1), may_alias)) UNS64U;
  *  of its length and first three (seed 59: 34 of its front died on the corpus at 32 bits).  */
 static inline uint64_t bf_ld64(UNS64 a) { uint64_t x; memcpy(&x, (const void *)(uintptr_t)a, 8); return x; }
 static inline uint32_t bf_ld32(UNS64 a) { uint32_t x; memcpy(&x, (const void *)(uintptr_t)a, 4); return x; }
-#if TAG2
 static inline UNS64 bf_prev(UNS64 a) {          /* tag t: t+1 bytes, the top one's 6 bits */
     uint32_t w = bf_ld32(a - 4); UNS64 d = (UNS64)((w & 0x3FFFFFFFu) >> (8 * (3 - (w >> 30))));
-#ifdef CHAINORDER
-    if ((w >> 29) == 7) return a + ((w >> 8) & 0x1FFFFFu);   /* Iteration 732: E0-FF a forward link, three bytes */
-#endif
     return d ? a - d : 0;
 }
-#else
-static inline UNS64 bf_prev(UNS64 a) {          /* below 0x80 one byte, 7 bits; below 0xC0 two, 14; below 0xE0 three, 21; else four, 29 (416) */
-    static const uint32_t bf_mask[5] = { 0, 0x7F, 0x3FFF, 0x1FFFFF, 0x1FFFFFFF };
-    uint32_t w = bf_ld32(a - 4); unsigned t = w >> 24, l = 1 + (t >= 128) + (t >= 192) + (t >= 224);
-#ifdef CHAINORDER
-    if (t >= 240) return a + ((w >> 8) & 0xFFFFFu);          /* Iteration 732: F0-FF a forward link, three bytes */
-#endif
-    UNS64 d = (UNS64)(w >> (8 * (4 - l))) & bf_mask[l];
-    return (d || l > 1) ? a - d : 0;
-}
-#endif
 static inline UNS64 bf_walk(UNS64 a, UNS64 nb) {    /* THREAD-FIND: the nfa whose name is nb's, or 0 */
     unsigned m = BYTE(nb), c = m < 7 ? m : 7, k;
     uint64_t M, sig;
@@ -419,47 +232,25 @@ static inline UNS64 bf_walk(UNS64 a, UNS64 nb) {    /* THREAD-FIND: the nfa whos
     }
     return 0;
 }
-#endif
 /*  Iteration 402: a name's walk down one thread - bf_walk's in a bfind design, else the plain one - as one
  *  macro, taken by THREAD-FIND and (FIND) here and by tools/gen-tos.py's TOS bodies of them: those, written
  *  before the gene, had the plain walk, and bfind was inert in every TOS design (Iteration 399).  */
-#if BFIND
 #define NAME_WALK(a_, nb_) ((a_) = bf_walk((a_), (nb_)))
-#else
-#define NAME_WALK(a_, nb_) do { UNS8 wn_ = BYTE(nb_); while (a_) { if ((BYTE(a_) & 31) == wn_) { UNS64 wk_ = 0; \
-    while (wk_ < wn_ && BYTE((a_) + 1 + wk_) == BYTE((nb_) + 1 + wk_)) wk_++; if (wk_ == wn_) break; } (a_) = PREVNFA(a_); } } while (0)
-#endif
-#if X_JIT
 /*  Iteration 218: JIT_PRICE - a profiling build in which the JIT translates
  *  as it would but native code never runs: every operation of every word it
  *  translated is dispatched as bytecode, so the profiler counts it, and the
  *  translator's dump lists the operations (lab/evolve/jitstack.py). A
  *  translated word keeps its header, so the translations that follow see what
  *  they would have seen. Never in a design's engine.  */
-#ifndef JIT_PRICE
 #define JIT_PRICE 0
-#endif
-#if JIT_PRICE
-#define JIT_NATIVE(f) 0                 /* translated, run as bytecode */
-#define JIT_REPOINT(f) ((f) < 2)        /* a translated word keeps its header */
-#else
 #define JIT_NATIVE(f) ((f) > 1)
 #define JIT_REPOINT(f) 1
-#endif
 /*  Iteration 239, the gene jitos: the translator compiled for size. It runs
  *  once per word translated, not per instruction - jit_body alone is 3.5 KB
  *  at -O2; -Os takes 400-800 bytes off a JIT engine (results/price-stencils-
  *  bloom.md). The stencils it copies are compiled apart (spn-stencils.c),
  *  untouched; translation speed is the trade evolution weighs.  */
-#if JITOS
-#pragma GCC push_options
-#pragma GCC optimize ("Os")
-#endif
 #include "jit.c"        /* JIT.md (Iteration 80): SPN's stencils, read, copied and patched */
-#if JITOS
-#pragma GCC pop_options
-#endif
-#endif
 
 /*
  *  Macroses for stack access
@@ -476,20 +267,12 @@ static inline UNS64 bf_walk(UNS64 a, UNS64 nb) {    /* THREAD-FIND: the nfa whos
  *  runaway recursion and runaway loops both. Measured on fib.4, which
  *  is call- and push-dense by construction: see PROGRESS.md's
  *  Iteration 151 entry for the numbers.  */
-#if GUARD
-#define PUSH(x)  do { dsp -= CELL_BYTES; DS0 = x; } while (0)
-#else
 #define PUSH(x)  do { dsp -= CELL_BYTES;                              \
                       if (dsp < dsp_limit) stack_fault(0);            \
                       DS0 = x; } while (0)  /* pushes x to data stack  */
-#endif
-#if GUARD
-#define RPUSH(x) do { rp -= CELL_BYTES; RS = x; } while (0)
-#else
 #define RPUSH(x) do { rp -= CELL_BYTES;                               \
                       if (rp < rp_limit) stack_fault(1);              \
                       RS = x; } while (0)   /* pushes x to return stack*/
-#endif
 
 /*
  *  VM memory. +(CELL_BYTES-1) is necessary to be able to allocate
@@ -497,7 +280,6 @@ static inline UNS64 bf_walk(UNS64 a, UNS64 nb) {    /* THREAD-FIND: the nfa whos
  *  native word access.
  */
 
-#ifndef GUARD
 /*  GUARD: catch stack overflow with an unreadable page below each
  *  stack instead of a compare on every push. The checks cost 5-6% of
  *  run time (measured); a guard page costs nothing in the loop and is
@@ -505,12 +287,7 @@ static inline UNS64 bf_walk(UNS64 a, UNS64 nb) {    /* THREAD-FIND: the nfa whos
  *  one (MSP430) builds with GUARD=0 and keeps the checks.  */
 #define GUARD 0   /* 1: guard pages. See PROGRESS.md 206 - one
                     * tests/diff case (tilde) regresses, not yet diagnosed. */
-#endif
-#if STACKSEP
 #include <sys/mman.h>
-#if GUARD
-#include <signal.h>
-#endif
 #define PAGE 4096
 /* Iteration 738, the data layout's step 2: the return stack's region STK_PAD bytes past its RSTACK_BYTES (1 KB more
  * return stack), so the chunk ends that far into a page - engine/data-layout.ld lays the small variables right after
@@ -520,18 +297,6 @@ static inline UNS64 bf_walk(UNS64 a, UNS64 nb) {    /* THREAD-FIND: the nfa whos
 static UNS8 stackmem[RSTACK_BYTES + STK_PAD + DSTACK_BYTES] __attribute__((aligned(PAGE)));   /* the stacks' own chunk */
 static UNS8 *mem;                                                  /* the dictionary: mmap'd at load */
 #define STK_END ((UNS64)(uintptr_t)stackmem + RSTACK_BYTES + STK_PAD + DSTACK_BYTES)
-#else
-#if GUARD
-#include <sys/mman.h>
-#include <signal.h>
-#define PAGE 4096
-static UNS8 mem[MEMSIZE + CELL_BYTES - 1] __attribute__((aligned(PAGE), section(".bss.mem_dict")));   /* 734: engine/data-layout.ld */
-#else
-static UNS8 mem[MEMSIZE + CELL_BYTES - 1] __attribute__((section(".bss.mem_dict")));
-#endif
-#define STK_END ((UNS64)(uintptr_t)base + MEMSIZE)
-#define STK_PAD 0
-#endif
 
 /*
  *  1st CELL_BYTES-aligned address in mem array. Base address of the
@@ -539,18 +304,10 @@ static UNS8 mem[MEMSIZE + CELL_BYTES - 1] __attribute__((section(".bss.mem_dict"
  */
 
 static UNS8 *base;
-#ifdef NUMFIRST   /* Iteration 733: the gene numfirst's C form - (FIND) answers c-addr 0 at once for a token of the form
-    -?[0-9]+ while the flag, the prologue's last padding byte (forth/cv8-numfirst.4's NF-FLAG), is clear  */
-static inline int nf_num(UNS64 nb) { unsigned n = BYTE(nb), k = 1; if (n && BYTE(nb + 1) == '-') k = 2; if (k > n) return 0;
-    for (; k <= n; k++) if ((unsigned)(BYTE(nb + k) - '0') > 9) return 0; return 1; }
-#define NF_SKIP(c, n) do { if (!BYTE((UNS64)(uintptr_t)base + 2 * CELL_BYTES - 1) && nf_num(c)) (n) = 0; } while (0)
-#else
 #define NF_SKIP(c, n) do { } while (0)
-#endif
 
 /* VM registers and related variables */
 
-#if REG
 static UNS64  g_ip, g_rp, g_dsp;
 #define VMREGS UNS64 ip = g_ip, rp = g_rp, dsp = g_dsp, t; const UNS64 dsp_limit = g_dsp_limit, rp_limit = g_rp_limit;
 #if defined(REGPIN) && REGPIN && defined(__x86_64__)
@@ -562,38 +319,19 @@ static UNS64  g_ip, g_rp, g_dsp;
  *  the 10 KB dispatch function is the laptop's measurement. 0: GCC chooses.  */
 #undef VMREGS
 #if REGPIN == 1
-#define VMREGS register UNS64 ip asm("rbx") = g_ip; register UNS64 rp asm("r12") = g_rp; \
-               register UNS64 dsp asm("r13") = g_dsp; UNS64 t; const UNS64 dsp_limit = g_dsp_limit, rp_limit = g_rp_limit;
-#define TOSREG "r14"
 #elif REGPIN == 2
 #define VMREGS register UNS64 ip asm("r12") = g_ip; register UNS64 rp asm("r13") = g_rp; \
                register UNS64 dsp asm("r14") = g_dsp; UNS64 t; const UNS64 dsp_limit = g_dsp_limit, rp_limit = g_rp_limit;
 #define TOSREG "r15"
 #else
-#define VMREGS register UNS64 ip asm("r15") = g_ip; register UNS64 rp asm("r14") = g_rp; \
-               register UNS64 dsp asm("rbx") = g_dsp; UNS64 t; const UNS64 dsp_limit = g_dsp_limit, rp_limit = g_rp_limit;
-#define TOSREG "r12"
 #endif
-#endif
-#else
-static UNS64 ip, rp, dsp, t;
-#define g_ip ip
-#define g_rp rp
-#define g_dsp dsp
-#define g_dsp_limit dsp_limit
-#define g_rp_limit rp_limit
-#define VMREGS
 #endif
 
 /*  Floors for the two stacks, both set once in main() and never
  *  changed. Kept as plain variables rather than recomputed from base
  *  at each check so the hot path compares against something already
  *  in a register.  */
-#if REG
 static UNS64 g_dsp_limit, g_rp_limit;
-#else
-static UNS64 dsp_limit, rp_limit;
-#endif
 
 /*
  *  8-byte magic every image starts with: "RELF" + cell width + 3
@@ -603,9 +341,6 @@ static UNS64 dsp_limit, rp_limit;
  *  no endianness handling of its own.
  */
 
-#if ENC == 1
-static const UNS8 IMAGE_MAGIC[8] = { 'S', 'O', 'D', '1', CELL_BYTES, 0, 0, 0 };
-#elif ENC == 3
 /*  Header bytes 0-7. Byte 6 is a FORMAT VERSION and byte 7 a FEATURE
  *  BITMAP, so an engine can tell what an image needs instead of the
  *  widths being implied by the magic string. Widening a field in future
@@ -633,9 +368,6 @@ static const UNS8 IMAGE_MAGIC[8] = { 'C', 'V', '8', '0' + SCALE, CELL_BYTES,
     F_VARCALL | (VARSLOT ? F_VARSLOT : 0)
         | (SPEC ? F_SPEC : 0) | F_LIT64 | F_BYTEHDR | (HOTCALLS ? F_HOTCALLS : 0)
         | (TAG2 ? F_TAG2 : 0) };
-#else
-static const UNS8 IMAGE_MAGIC[8] = { 'C', 'P', 'T', '0' + SCALE, CELL_BYTES, 0, 0, 0 };
-#endif
 
 /*
  *  write() wrapper: don't care about partial writes here, only used for
@@ -688,65 +420,7 @@ static void write_str(int fd, const char *s) {
  *  Status 70 (EX_SOFTWARE) rather than 1, so a test harness can tell
  *  an engine fault from a Forth-level ABORT.
  */
-#if GUARD
-/*  One unreadable page below each stack. The data stack's guard sits
- *  below its floor; the return stack's sits between the two stacks, so
- *  a return-stack overflow traps instead of quietly eating the data
- *  stack. Both are inside mem, so nothing else has to move.  */
-static UNS64 g_dguard, g_rguard, g_ctop;
-static char g_altstack[16384];   /* the handler's own stack: a C-stack overflow leaves none */
-static void t_flush(void);
-/*  Iteration 119 (the ANS tests found it, results/forth-collection.md): which
- *  stack, which way - a stack meets its guard at the page's near edge. The
- *  data stack UNDERFLOWS into the bottom of the return stack's guard (it
- *  starts right below it), the return stack overflows into its top; the data
- *  stack overflows into the top of its own guard, the dictionary grows into
- *  its bottom. Called "return stack overflow" before, for a data stack
- *  underflow. And the output written so far is flushed first - it was lost -
- *  and the status is 70, an engine fault, as stack_fault's.  */
-static void guard_trap(int sig, siginfo_t *si, void *uc) {
-    UNS64 a = (UNS64)(uintptr_t)si->si_addr;
-    const char *m = "relf: segmentation fault (not a stack guard)\n";
-    (void)sig; (void)uc;
-    if (a >= g_rguard && a < g_rguard + PAGE)
-        m = a < g_rguard + PAGE / 2 ? "relf: data stack underflow\n" : "relf: return stack overflow\n";
-    else if (a >= g_dguard && a < g_dguard + PAGE)
-        m = a >= g_dguard + PAGE / 2 ? "relf: data stack overflow\n" : "relf: dictionary full\n";
-    else if (a < g_ctop && a > g_ctop - (64u << 20))   /* below main's frame: the C stack -  */
-        m = "relf: native (C) stack overflow\n";        /* the JIT's native words call on it */
-    t_flush();
-    write_str(2, m);
-    _exit(70);
-}
-/*  The regions, top down:
- *      [rfloor, MEMSIZE)        return stack
- *      [rfloor - PAGE, rfloor)  GUARD - return stack overflow
- *      [dfloor, rfloor - PAGE)  data stack
- *      [dfloor - PAGE, dfloor)  GUARD - data stack overflow (and the
- *                               dictionary growing up into the stacks)
- *  The two guard pages come out of the data stack, so the stacks stay
- *  where they were and only the usable data depth shrinks by 8 KB. */
-static void install_guards(UNS8 *b) {
-    UNS64 dfloor = STK_END - RSTACK_BYTES - STK_PAD - DSTACK_BYTES;   /* the stacks' top: their own chunk with STACKSEP */
-    UNS64 rfloor = STK_END - RSTACK_BYTES - STK_PAD;
-    (void)b;
-    struct sigaction sa;
-    stack_t ss;
-    ss.ss_sp = g_altstack; ss.ss_size = sizeof g_altstack; ss.ss_flags = 0;
-    sigaltstack(&ss, (stack_t *)0);
-    g_ctop = (UNS64)(uintptr_t)&ss;
-    mprotect((void *)(uintptr_t)(rfloor - PAGE), PAGE, PROT_NONE);
-    mprotect((void *)(uintptr_t)dfloor, PAGE, PROT_NONE);
-    g_dguard = dfloor; g_rguard = rfloor - PAGE;
-    sa.sa_sigaction = guard_trap;
-    sigemptyset(&sa.sa_mask);
-    sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
-    sigaction(SIGSEGV, &sa, (struct sigaction *)0);
-    sigaction(SIGBUS, &sa, (struct sigaction *)0);
-}
-#endif
 
-#if !GUARD
 /*  Iteration 252: a fault handler in every engine, not only the guard gene's.
  *  A runaway pointer (0 @) killed 114 of seed 46's 127 front designs with a
  *  bare SIGSEGV, and those whose output waited in a buffer for a pipe or a
@@ -761,7 +435,6 @@ static void fault_trap(int sig) {
     write_str(2, "relf: segmentation fault\n");
     exit(70);
 }
-#if X_JIT
 /*  Iteration 739 (priced: results/drafts/jit-guard-739.txt; queued at 743): the JIT's code checks neither stack - a runaway push ran
  *  down through the whole engine (one RWE segment, this handler included) and native recursion left the handler no
  *  stack: 139, nothing said, the output lost. One unreadable page at the data stack's floor (the interpreter's bound
@@ -776,7 +449,6 @@ static void jit_guard(void) {
     sigaltstack(&ss, (stack_t *)0);
     mprotect((void *)(uintptr_t)(STK_END - RSTACK_BYTES - STK_PAD - DSTACK_BYTES), PAGE, PROT_NONE);   /* the data stack's floor (STK_PAD: step 2) */
 }
-#endif
 #if RTLIB
 /*  Without the C library (engine/rt-linux-*.c): the runtime's rt_fault fills the
  *  kernel's struct itself - sigaction's general conversion cost ~300 bytes.  */
@@ -790,13 +462,10 @@ static void install_fault_trap(void) {
     sigemptyset(&sa.sa_mask);
 #if X_JIT
     sa.sa_flags = SA_ONSTACK;   /* 743: a JIT design's handler on its own stack (jit_guard) */
-#else
-    sa.sa_flags = 0;
 #endif
     sigaction(SIGSEGV, &sa, (struct sigaction *)0);
     sigaction(SIGBUS, &sa, (struct sigaction *)0);
 }
-#endif
 #endif
 
 /*  Iteration 257: the engine's opens, through rt_open where the runtime is
@@ -856,14 +525,6 @@ static void udiv(UNS64 *a, UNS64 *b, UNS64 *c) {
     __asm__("divq %4" : "=a"(q), "=d"(r) : "a"(lo), "d"(hi), "rm"(d));
     *b = q; *c = r;
 }
-#else
-static void udiv(UNS64 *a, UNS64 *b, UNS64 *c) {
-    unsigned __int128 dividend =
-        ((unsigned __int128)(*b) << 64) | (unsigned __int128)(*c);
-    UNS64 divisor = *a;
-    *b = (UNS64)(dividend / divisor);
-    *c = (UNS64)(dividend % divisor);
-}
 #endif
 #else
 static void umul(UNS64 *a, UNS64 *b) {
@@ -909,7 +570,6 @@ static const int open_flags[10] = {
 #define MAX_TAILS 16
 static UNS64 nwords;
 static UNS64 loc_hdr[5];   /* SPEC: lsp, lstk, lmax, lsave, lrestore (offsets) */
-#if ENC == 3
 static UNS64 throw_off;    /* Iteration 229: THROW's body (offset), from the header - 0: none */
 /*  Iteration 229: a zero divisor is -10 THROW (Forth 2012's "division by
  *  zero"), not the CPU's fault: -10 where the divisor was, then a call to
@@ -918,17 +578,9 @@ static UNS64 throw_off;    /* Iteration 229: THROW's body (offset), from the hea
  *  does not run its second operation after it, and the cached-top engine
  *  refills its top first (gen-tos.py redefines DIV0_DISPATCH as FILLNEXT).
  *  Macros, so UM/MOD stays one line for the generators that read handlers.  */
-#ifndef DIV0_DISPATCH
 #define DIV0_DISPATCH() NEXT()
-#endif
 #define DIV0() do { DS0 = (UNS64)-10; RPUSH(ip); ip = cbase + throw_off; TRACE_CALL(); DIV0_DISPATCH(); } while (0)
 #define DIV0_CHECK() do { if (!DS0 && throw_off) DIV0(); } while (0)
-#else
-#define DIV0_CHECK() do { } while (0)
-#endif
-#if ENC == 3 && HOTCALLS
-static UNS64 hot_tab[32];  /* one-byte calls: image offsets, from the header */
-#endif
 
 /*  Iteration 709 (the sweep, results/drafts/sweep-709.md): every refusal of
  *  the image's contents in one message and one call, its check a digit - the
@@ -1024,7 +676,6 @@ static void load_image(const char *name) {
     if (ntails > MAX_TAILS) {
         bad_image(6);
     }
-#if SPEC
     /* locals opcodes: save-stack variable, buffer, limit, fallback words */
     for (i = 0; i < ntails; i++) {
         UNS64 w_, o_;
@@ -1037,41 +688,21 @@ static void load_image(const char *name) {
     if (full_read(fd, (UNS8*)loc_hdr, 5 * CELL_BYTES) != 5 * CELL_BYTES)
         loc_hdr[0] = loc_hdr[1] = 0;
     if (0)
-#endif
     for (i = 0; i < ntails; i++) {
         if (full_read(fd, (UNS8*)&tail_w[i], CELL_BYTES) != CELL_BYTES ||
             full_read(fd, (UNS8*)&tail_o[i], CELL_BYTES) != CELL_BYTES) {
             bad_image(4);
         }
     }
-#if ENC == 3
     /*  Iteration 229: THROW's body, written by the converter and by
      *  SAVE-SYSTEM after the locals block - UM/MOD throws -10 there.  */
     if (full_read(fd, (UNS8*)&throw_off, CELL_BYTES) != CELL_BYTES) {
         bad_image(4);
     }
-#endif
 
-#if ENC == 3 && HOTCALLS
-    /*  Last in the header: a count byte, then that many 2-byte offsets.  */
-    if (magic[7] & F_HOTCALLS) {
-        UNS8 k_, b_[2];
-        if (full_read(fd, &k_, 1) != 1 || k_ > 32) {
-            bad_image(4);
-        }
-        for (i = 0; i < k_; i++) {
-            if (full_read(fd, b_, 2) != 2) {
-                bad_image(4);
-            }
-            hot_tab[i] = b_[0] | (UNS64)b_[1] << 8;
-        }
-    }
-#endif
-#if STACKSEP
     mem = (UNS8 *)mmap(NULL, MEMMAX, PROT_READ | PROT_WRITE,
                        MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | (CELL_BYTES == 4 ? MAP_32BIT : 0), -1, 0);
     if (mem == (UNS8 *)MAP_FAILED) { write_str(2, "no room for the dictionary\n"); _exit(1); }
-#endif
     base = (UNS8*)(((UNS64)(uintptr_t)mem + CELL_BYTES - 1)
                     & ~(UNS64)(CELL_BYTES - 1));
     len = full_read(fd, base, MEMSIZE);
@@ -1081,7 +712,6 @@ static void load_image(const char *name) {
         exit(2);
     }
 
-#if ENC != 1
     /*  Only SOD16 names a call by word number, so only SOD16 needs the
      *  table, and only SOD16 walks the link chain to build it. The
      *  others compute a call target from the address and never read a
@@ -1089,65 +719,6 @@ static void load_image(const char *name) {
      *  link's encoding without the engine knowing.  */
     (void)link; (void)nfa; (void)n;
     return;
-#else
-    if (magic[7] & 0x10) {
-        bad_image(8);
-    }
-    /*  Collect every word from every thread, then sort by address.
-     *
-     *  A word NUMBER is its position in definition order, and the
-     *  dictionary only ever grows upwards, so definition order IS
-     *  ascending body address. That used to fall out of walking the one
-     *  chain backwards; with a hashed word list it has to be recovered
-     *  by sorting, and the sort is the definition both the loader and
-     *  tools/layout.py now agree on.  */
-    {
-        UNS64 cap = 4096, i2, j2;
-        UNS64 *nfas = malloc(cap * sizeof *nfas);
-        if (!nfas) { write_str(2, "Out of memory building the word table.\n"); exit(2); }
-        n = 0;
-        for (i2 = 0; i2 < nthreads; i2++) {
-            if (!heads[i2]) continue;
-            nfa = (UNS64)(uintptr_t)base + heads[i2];
-            for (;;) {
-                if (n == cap) {
-                    cap *= 2;
-                    nfas = realloc(nfas, cap * sizeof *nfas);
-                    if (!nfas) { write_str(2, "Out of memory building the word table.\n"); exit(2); }
-                }
-                nfas[n++] = nfa;
-                link = CELL(nfa - CELL_BYTES);
-                if (link == 0) break;
-                nfa = (nfa - CELL_BYTES) + link;
-            }
-        }
-        /*  Insertion sort, ascending. It runs once at load over a few
-         *  hundred entries.  */
-        for (i2 = 1; i2 < n; i2++) {
-            UNS64 k = nfas[i2];
-            for (j2 = i2; j2 > 0 && nfas[j2 - 1] > k; j2--) nfas[j2] = nfas[j2 - 1];
-            nfas[j2] = k;
-        }
-        nwords = n;
-        wordtab = malloc((n + ntails) * sizeof *wordtab);
-        if (!wordtab) { write_str(2, "Out of memory building the word table.\n"); exit(2); }
-        for (i2 = 0; i2 < n; i2++) {
-            UNS64 nlen = (*(UNS8*)(uintptr_t)nfas[i2]) & 31;
-            wordtab[i2] = nfas[i2] + ((nlen + 1 + CELL_BYTES - 1) & ~(UNS64)(CELL_BYTES - 1));
-#if SKIPPAD
-            while (TOK(wordtab[i2]) == 0) wordtab[i2] += 2;
-#endif
-        }
-        free(nfas);
-        for (i = 0; i < ntails; i++) {
-            if (tail_w[i] >= (UNS64)n) {
-                bad_image(9);
-            }
-            wordtab[n + i] = wordtab[tail_w[i]] + tail_o[i];
-        }
-        return;
-    }
-#endif
     nwords = n;
     wordtab = malloc((n + ntails) * sizeof *wordtab);
     if (!wordtab) {
@@ -1159,10 +730,6 @@ static void load_image(const char *name) {
         UNS64 nlen = (*(UNS8*)(uintptr_t)nfa) & 31;
         wordtab[n - 1 - i] =
             nfa + ((nlen + 1 + CELL_BYTES - 1) & ~(UNS64)(CELL_BYTES - 1));
-#if SKIPPAD
-        /* skip leading NOOP padding: calls land on the first real token */
-        while (TOK(wordtab[n - 1 - i]) == 0) wordtab[n - 1 - i] += 2;
-#endif
         link = CELL(nfa - CELL_BYTES);
         if (link == 0) break;
         nfa = (nfa - CELL_BYTES) + link;
@@ -1184,136 +751,12 @@ static void load_image(const char *name) {
  *  targets).
  */
 
-#if PROFILE
-#include <stdio.h>
-#define PROFDUMP do { dump_prof(); TR_DUMP(); } while (0)
-/*  Per address over the whole memory: they were masked to 1 MB, and code
-    past it - the far tests, the far benchmark - was counted elsewhere
-    (Iteration 162). Untouched pages cost nothing.  */
-#define PROFOFF(a) ((unsigned)(((a) - (UNS64)(uintptr_t)base) % MEMSIZE))
-static unsigned long long prof[258], pair[258][258], callc[65536], ipc[MEMSIZE], rcnt[MEMSIZE];
-static unsigned long long trip[258][258][258];   /* an opcode and the two before it: the hybrid's price (Iteration 173) */
-static unsigned rtgt[MEMSIZE];
-#if PROFILE >= 2
-/*  The tracer (Iteration 162, the owner): every call pushes a frame on a
-    shadow stack - target, return address, and rp just after the push. A
-    frame whose rp the live rp has passed has returned - an EXIT, a fold's
-    return, R> DROP, RP! - so returns need no hook, and >R or loop data on
-    the return stack cannot confuse the path. The first time an instruction
-    runs: a record of its offset, the call path, the top three data-stack
-    cells, and the input line being interpreted (SRC, #SRC, >IN, their
-    offsets in VMTRACE_PROBES). Each frame counts the dispatches it runs
-    itself; when it returns they go to its call path - folded stacks at the
-    end. Output: VMTRACE. tools/vmtrace.py reads it with the converter's map. */
-#ifndef TR_TOP3
-#define TR_TOP3 DS0, DS1, DS2      /* gen-tos.py: the top in its register */
-#endif
-#define TR_MAX 4096
-#define TR_PATHS (1 << 16)
-#define TR_DEPTH 24
-static UNS64 tr_rp[TR_MAX]; static unsigned tr_tgt[TR_MAX], tr_ret[TR_MAX];
-static unsigned long long tr_self[TR_MAX], tr_hash[TR_MAX], tr_top; static int tr_n, tr_lost;
-static UNS8 tr_seen[MEMSIZE / 8];
-static FILE *tr_f; static long tr_probe[3] = { -1, -1, -1 };
-static struct { unsigned long long h, n; int d; unsigned t[TR_DEPTH]; } tr_path[TR_PATHS];
-static unsigned tr_off(UNS64 a) { return (unsigned)(a - (UNS64)(uintptr_t)base); }
-static void tr_open(void) {
-    if (tr_f) return;
-    const char *f = getenv("VMTRACE"); tr_f = fopen(f ? f : "/dev/null", "w"); if (!tr_f) tr_f = fopen("/dev/null", "w");
-    const char *p = getenv("VMTRACE_PROBES"); if (p) sscanf(p, "%ld,%ld,%ld", &tr_probe[0], &tr_probe[1], &tr_probe[2]);
-}
-static void tr_close_frame(void) {
-    int i = tr_n - 1; unsigned long long h = tr_hash[i]; unsigned k = (unsigned)(h % TR_PATHS);
-    for (int j = 0; j < TR_PATHS; j++, k = (k + 1) % TR_PATHS) {
-        if (tr_path[k].h == 0) {
-            int d = tr_n < TR_DEPTH ? tr_n : TR_DEPTH; tr_path[k].h = h; tr_path[k].d = d;
-            for (int m = 0; m < d; m++) tr_path[k].t[m] = tr_tgt[tr_n - d + m];
-        }
-        if (tr_path[k].h == h) { tr_path[k].n += tr_self[i]; break; }
-    }
-    tr_n--;
-}
-static void tr_call(UNS64 ip_, UNS64 ret, UNS64 rp_) {
-    tr_open();
-    if (tr_n >= TR_MAX) { tr_lost++; return; }
-    tr_rp[tr_n] = rp_; tr_tgt[tr_n] = tr_off(ip_); tr_ret[tr_n] = tr_off(ret); tr_self[tr_n] = 0;
-    tr_hash[tr_n] = (((tr_n ? tr_hash[tr_n - 1] : 0x9E3779B97F4A7C15ull) ^ tr_tgt[tr_n]) * 0x100000001B3ull) | 1;
-    tr_n++;
-}
-static void tr_first(unsigned o, UNS64 d0, UNS64 d1, UNS64 d2) {
-    tr_open();
-    int s_ = tr_n > TR_DEPTH ? tr_n - TR_DEPTH : 0;
-    fprintf(tr_f, "F %u d=%d p=", o, tr_n);
-    for (int i = s_; i < tr_n; i++) fprintf(tr_f, "%s%u/%u", i > s_ ? "," : "", tr_tgt[i], tr_ret[i]);
-    fprintf(tr_f, " s=%lld,%lld,%lld", (long long)d0, (long long)d1, (long long)d2);
-    if (tr_probe[0] >= 0) {
-        UNS64 src = CELL(base + tr_probe[0]), n = CELL(base + tr_probe[1]), in = CELL(base + tr_probe[2]);
-        fprintf(tr_f, " in=%llu l=", (unsigned long long)in);
-        if (src >= (UNS64)(uintptr_t)base && src < (UNS64)(uintptr_t)base + MEMSIZE && n <= 4096)
-            for (UNS64 i = 0; i < n && i < 160; i++) { int c = ((const UNS8 *)(uintptr_t)src)[i]; fputc(c >= 32 && c < 127 ? c : '.', tr_f); }
-    }
-    fputc('\n', tr_f);
-}
-static void tr_dump(void) {
-    tr_open(); while (tr_n) tr_close_frame();
-    for (int k = 0; k < TR_PATHS; k++) if (tr_path[k].n) {
-        fprintf(tr_f, "P %llu", tr_path[k].n);
-        for (int m = 0; m < tr_path[k].d; m++) fprintf(tr_f, "%s%u", m ? ";" : " ", tr_path[k].t[m]);
-        fputc('\n', tr_f);
-    }
-    fprintf(tr_f, "T top=%llu lost=%d\n", tr_top, tr_lost); fclose(tr_f); tr_f = 0;
-}
-#define TRACE_STEP(a) do { while (tr_n && rp > tr_rp[tr_n - 1]) tr_close_frame(); \
-    if (tr_n) tr_self[tr_n - 1]++; else tr_top++; \
-    UNS64 o_ = (UNS64)(a) - (UNS64)(uintptr_t)base; \
-    if (o_ < MEMSIZE && !(tr_seen[o_ >> 3] & (1u << (o_ & 7)))) { \
-        tr_seen[o_ >> 3] |= (UNS8)(1u << (o_ & 7)); tr_first((unsigned)o_, TR_TOP3); } } while (0)
-#define TRACE_CALL() tr_call(ip, RS, rp)
-#define TR_DUMP() tr_dump()
-#else
-#define TRACE_STEP(a)
-#define TRACE_CALL()
-#define TR_DUMP()
-#endif
-static const char *prof_names[258];
-static void dump_prof(void) {
-    const char *f = getenv("VMPROF"); if (!f) return;
-    int fd = open(f, O_WRONLY|O_CREAT|O_APPEND, 0644); char b[128];
-    for (int i = 0; i < 258; i++) for (int j = 0; j < 258; j++) if (pair[i][j]) {
-        int n = snprintf(b, sizeof b, "%d %d %llu\n", i, j, pair[i][j]); write(fd, b, n); }
-    for (int i = 0; i < 258; i++) for (int j = 0; j < 258; j++) for (int k = 0; k < 258; k++) if (trip[i][j][k]) {
-        int n = snprintf(b, sizeof b, "T %d %d %d %llu\n", i, j, k, trip[i][j][k]); write(fd, b, n); }
-    for (int i = 0; i < MEMSIZE; i++) if (ipc[i]) {   /* per-address: patterns.py */
-        int n = snprintf(b, sizeof b, "I %d %llu\n", i, ipc[i]); write(fd, b, n); }
-    for (int i = 0; i < 65536; i++) if (callc[i]) {
-        int n = snprintf(b, sizeof b, "C %d %llu\n", i, callc[i]); write(fd, b, n); }
-    /* Iteration 88: every call under the tag by its return address - the
-       target, the count, the byte after the call and the callee's first
-       eight, read now, at the end: lab/evolve/callsites.py (calls compiled
-       at run time included, which no census of the image sees) */
-    for (int i = 0; i < MEMSIZE; i++) if (rcnt[i]) {
-        const UNS8 *x_ = base + i, *y_ = base + rtgt[i];
-        int n = snprintf(b, sizeof b, "R %d %u %llu %d %d %d %d %d %d %d %d %d\n", i, rtgt[i], rcnt[i], x_[0],
-                         y_[0], y_[1], y_[2], y_[3], y_[4], y_[5], y_[6], y_[7]); write(fd, b, n); }
-#if X_JIT
-    jit_dump(fd);                                  /* Iteration 90: what the JIT left bytecode, and why */
-#endif
-    close(fd);
-}
-static int prev_op = 257, prev_op2 = 257;
-#define PROFC(t) (callc[t]++)
-#define PROFIP(a) do { ipc[PROFOFF(a)]++; TRACE_STEP(a); } while (0)
-#define PROF(k) do { pair[prev_op][k]++; trip[prev_op2][prev_op][k]++; prev_op2 = prev_op; prev_op = (k); } while (0)
-#define PROFRET(r, t) do { unsigned o_ = PROFOFF(r); \
-                           rcnt[o_]++; rtgt[o_] = (unsigned)(t); } while (0)
-#else
 #define PROFRET(r, t)
 #define PROF(k)
 #define PROFC(t)
 #define PROFIP(a)
 #define PROFDUMP
 #define TRACE_CALL()
-#endif
 
 /*
  *  Buffered terminal I/O.
@@ -1342,7 +785,6 @@ static int  t_seek0 = -1;          /* can descriptor 0 seek? -1: not asked yet (
 static UNS8 t_obuf[TIOBUF];
 static int  t_olen = 0;
 
-
 /*
  *  Buffered READ-LINE for FILES, the same problem as KEY and EMIT and a
  *  larger one. Cross-compiling the kernel reads extend.4, cross.4 and
@@ -1364,12 +806,8 @@ static int  t_olen = 0;
  *  problem from the other direction, when the VM registers were
  *  file-scope statics.  */
 #define NOINLINE_IO __attribute__((noinline))
-#ifndef FBUFN
 #define FBUFN  8
-#endif
-#ifndef FBUFSZ
 #define FBUFSZ 4096
-#endif
 /*  Iteration 225: the slots' state together, their buffers apart. With each
     buffer inside its slot, t_fslot's scan of the fd fields touched one page a
     slot - 8 pages (32 KB) at 4 KB buffers, the first time any file was read -
@@ -1479,109 +917,6 @@ NOINLINE_IO static UNS64 t_read(UNS8 *p, UNS64 n) {
     return k;
 }
 
-#if X_NUMBERQ
-/*  Iteration 295, the gene knumber: NUMBER? - cv8b-knumber.4's (NUMBER?), step for
-    step: a 'c' literal; DPL -1; a sign before or after the prefixes $ # %, each
-    tested in turn as the Forth tests them; (>NUMBER)'s loop in that base, uppercase
-    digits only; a point sets DPL to the digits after it; 0 0 0 on failure. */
-static UNS64 numberq(UNS64 a, UNS64 base, UNS64 dpl, UNS64 *lo, UNS64 *hi) {
-    INT64 n = BYTE(a); UNS64 s = a + 1, b = base, lo_ = 0, hi_ = 0; int neg;
-    if (n == 3 && BYTE(s) == 39 && BYTE(s + 2) == 39) { CELL(dpl) = (UNS64)-1; *lo = BYTE(s + 1); *hi = 0; return (UNS64)-1; }
-    CELL(dpl) = (UNS64)-1;
-    neg = BYTE(s) == 45; if (neg) { n--; s++; }
-    if (BYTE(s) == 36) { b = 16; n--; s++; }
-    if (BYTE(s) == 35) { b = 10; n--; s++; }
-    if (BYTE(s) == 37) { b = 2; n--; s++; }
-    if (!neg && BYTE(s) == 45) { neg = 1; n--; s++; }
-    if (n <= 0) { *lo = *hi = 0; return 0; }
-    for (;;) {
-        while (n) {
-            INT64 d_ = (INT64)BYTE(s) - 48; UNS64 ph_, pl_;
-            if (d_ < 0 || (d_ > 9 && d_ < 17)) break;
-            if (d_ > 9) d_ -= 7;
-            if (!(d_ < (INT64)b)) break;
-            ph_ = lo_; pl_ = b; umul(&ph_, &pl_); hi_ = ph_ + hi_ * b; lo_ = pl_ + (UNS64)d_; if (lo_ < pl_) hi_++;
-            s++; n--;
-        }
-        if (n) { if (BYTE(s) == 46) { n--; CELL(dpl) = (UNS64)n; s++; } else { *lo = *hi = 0; return 0; } }
-        if (!n) break;
-    }
-    if (neg) { hi_ = ~hi_ + (lo_ == 0); lo_ = -lo_; }
-    *lo = lo_; *hi = hi_; return (UNS64)-1;
-}
-#endif
-#if JITEXEC
-/*  Iteration 346, the gene jitre: native code calling bytecode, as SPN's spn_interp - the stack back
- *  into memory (the top where dsp points: a nested virtual_machine fills its TOS from there), the
- *  sentinel pushed as a return address, the interpreter run from the body; its EXIT lands on the
- *  sentinel, L_x_jit "calls" the trampoline, and jit_leave longjmps here with the stack.  */
-static void virtual_machine(void);
-/* the compiler's own setjmp, not the C library's: an engine links no libc - its frame keeps every
-   callee-saved register, which the longjmp out of the nested interpreter gives back */
-static void **jit_jb;
-static cell *jit_lsp; static cell jit_ltos;
-#if JITMUL
-/*  Iteration 672 (relf's report, its Iteration 942): the nested interpreters, innermost first - each one's
- *  sentinel slot, where its share of the return stack begins; the jit_call return point of the interpreter that
- *  called into it (jit_tb then) and the jit_jb before it; its own jit_jb. A THROW whose CATCH is an outer
- *  interpreter's - RP! past the innermost one's sentinel - had its continuation run on in the innermost
- *  interpreter, over the native frames between, and the outer interpreter's sentinel later left through the
- *  innermost jit_jb, into native code after its call of THROW (ABORT called through the helper: T5's `5 .` after
- *  an EXECUTE never ran; an uncaught one ran QUIT nested, its frames never freed). Now the RP! unwinds: the
- *  interpreter that owns the new rp resumes at the operation after it, as after (ABORT")'s jit_resume0, the
- *  native frames and interpreters between dropped; and a sentinel leaves to its own interpreter.  */
-struct jit_lvl { UNS64 rp; void **tb, **jb, **self; struct jit_lvl *up; };
-static struct jit_lvl *jit_lv;          /* the innermost nested interpreter, 0 in the outermost */
-static void jit_unwind(UNS64 rp, UNS64 dsp, UNS64 ip) {
-    struct jit_lvl *o = jit_lv;
-    while (o->up && rp > o->up->rp) o = o->up;      /* the outermost one rp is past: its caller owns rp */
-    jit_lv = o->up; jit_jb = o->jb;
-#if JITRP && defined(__x86_64__)
-    spn_rpr = (ucell)rp;
-#else
-    jit_rp = (ucell)rp;
-#endif
-    jit_tsp = (cell *)(uintptr_t)(dsp + CELL_BYTES); jit_ttos = (cell)CELL(dsp); jit_rip = ip;
-    __builtin_longjmp(o->tb, 1);
-}
-#define JIT_PAST(rp_) (jit_lv && (UNS64)(rp_) > jit_lv->rp)
-#endif
-static spn_st SPN_CC jit_leave(cell *sp, cell tos) {
-    jit_lsp = sp; jit_ltos = tos;
-#if JITMUL
-    {   /* 672: the interpreter whose sentinel this was: the innermost one, unless rp moved past its sentinel */
-        struct jit_lvl *o = jit_lv; UNS64 rp_ = JIT_RP_GET();
-        while (o && o->up && rp_ > o->up->rp) o = o->up;
-        if (o) { jit_lv = o; __builtin_longjmp(o->self, 1); }
-    }
-#endif
-    __builtin_longjmp(jit_jb, 1);
-}
-static spn_st jit_interp(cell *sp, cell tos, cell body) {
-    void *jb[5]; void **prev = jit_jb;
-#if JITMUL
-    void **prevtb = jit_tb;             /* 476: a throw's return point is the outer jit_call's again after */
-    struct jit_lvl me_;
-#endif
-    g_dsp = (UNS64)(uintptr_t)sp - CELL_BYTES; CELL(g_dsp) = (UNS64)tos;
-#if JITRP && defined(__x86_64__)
-    g_rp = (UNS64)spn_rpr - CELL_BYTES; CELL(g_rp) = (UNS64)(uintptr_t)jit_sentinel;
-#else
-    g_rp = JIT_RP_GET() - CELL_BYTES; CELL(g_rp) = (UNS64)(uintptr_t)jit_sentinel;   /* 494: the register under jitrp */
-#endif
-    g_ip = (UNS64)body;
-#if JITMUL
-    me_.rp = g_rp; me_.tb = prevtb; me_.jb = prev; me_.self = jb; me_.up = jit_lv; jit_lv = &me_;
-#endif
-    jit_jb = jb;
-    if (!__builtin_setjmp(jb)) virtual_machine();
-    jit_jb = prev;
-#if JITMUL
-    jit_tb = prevtb; jit_lv = me_.up;
-#endif
-    return SPN_ST(jit_lsp, jit_ltos);
-}
-#endif
 static void virtual_machine(void) {
     VMREGS
 #ifdef TOSREG
@@ -1590,13 +925,8 @@ static void virtual_machine(void) {
     UNS64 tos = CELL(dsp); dsp += CELL_BYTES;       /* fill */
 #endif
 #define NOS CELL(dsp)
-#if GUARD
-#define PUSHT(x) do { UNS64 v_ = (x); dsp -= CELL_BYTES; \
-        CELL(dsp) = tos; tos = v_; } while (0)
-#else
 #define PUSHT(x) do { UNS64 v_ = (x); dsp -= CELL_BYTES; \
         if (dsp < dsp_limit) stack_fault(0); CELL(dsp) = tos; tos = v_; } while (0)
-#endif
 #define POPT() do { tos = CELL(dsp); dsp += CELL_BYTES; } while (0)
 #undef VMPUSH
 #define VMPUSH PUSHT
@@ -1604,35 +934,12 @@ static void virtual_machine(void) {
 #define FILLNEXT() do { POPT(); NEXT(); } while (0)
 #undef DIV0_DISPATCH
 #define DIV0_DISPATCH() FILLNEXT()
-#if ENC == 3
 #define BROFF(a) ((int16_t)LD16(a))
-#else
-#define BROFF(a) (2 * (int16_t)TOK(a))
-#endif
-#if ENC == 1
-#define CALLTARGET(t) (wtab[(t) - 256])
-    const UNS64 *const wtab = wordtab;
-#elif ENC == 3
     /* CV8: byte stream. b < 0x80 is an opcode; otherwise b and the next
      * byte are a 15-bit scaled offset from the image base. */
     const UNS64 cbase = (UNS64)(uintptr_t)base;
-#else
-    /* CPT16: compressed-pointer threading. A call token is a scaled
-     * offset from the image base: target = base + (t - 256) << SCALE.
-     * No table, so no second dependent load. */
-#define CALLTARGET(t) (cbase + ((t) << SCALE))
-    const UNS64 cbase = (UNS64)(uintptr_t)base - (256u << SCALE);
-#endif
-#if SYSC
-#if !defined(__x86_64__) && !defined(__i386__) && !defined(__arm__)
-#error "the gene sysc: the image's system-call numbers are x86-64 Linux's (i386's and 32-bit ARM's mapped)"
-#endif
 #define SYSF DSP(L_syscall)
 #define SYSX(l) DSP(L_nosys)
-#else
-#define SYSF DSP(L_fork)
-#define SYSX(l) DSP(l)
-#endif
 /*  Iteration 202, the gene fsys: six file words and RESIZE in Forth over
  *  SYSCALL (forth/file-sysc.4, loaded last in the design's dump) - their
  *  handlers out of the engine, as SYSX's for the shell's words. ALLOCATE and
@@ -1646,42 +953,19 @@ static void virtual_machine(void) {
  *  not taken - the owner: no limits a developer could hit). Off with
  *  -DDISPOFF=0, and where ENC is not 3; gen-tail.py turns it off (its tables
  *  hold functions). SYSF/SYSX and FSX are table entries, so DSP() too.  */
-#ifndef DISPOFF
 #define DISPOFF (ENC == 3)
-#endif
-#if DISPOFF
 #define DSP(l) (&&l - &&L_noop)
 #define DPTR(o) ((const void *)((const char *)&&L_noop + (o)))
-#else
-#define DSP(l) &&l
-#define DPTR(p) (p)
-#endif
-#if FSYS
 #define FSX(l) DSP(L_nosys)
-#else
-#define FSX(l) DSP(l)
-#endif
 /*  Iteration 205, fsys 2 - the single-SYSCALL family: OPEN-FILE, CLOSE-FILE,
  *  WRITE-FILE, ALLOCATE and FREE too (forth/file-sysc2.4); the kernel's uses
  *  of them rebound to the Forth words by the converter (--rebind).  */
-#if FSYS >= 2
 #define FSX2(l) DSP(L_nosys)
-#else
-#define FSX2(l) DSP(l)
-#endif
 /*  Iteration 206, fsys 3: WRITE, READ, READ-LINE and BYE too (forth/file-
  *  sysc3.4: unbuffered, no read-ahead from what cannot seek) - the engine's
  *  I/O is then SYSCALL alone.  */
-#if FSYS >= 3
-#define FSX3(l) DSP(L_nosys)
-#else
 #define FSX3(l) DSP(l)
-#endif
-#if DISPOFF
     static const int dispatch_o[] = {
-#else
-    static const void *const dispatch[] = {
-#endif
         DSP(L_noop), DSP(L_exit), DSP(L_lit), DSP(L_branch), DSP(L_0branch), DSP(L_drop),
         DSP(L_dup), DSP(L_swap), DSP(L_rot), DSP(L_over), DSP(L_cfetch), DSP(L_fetch),
         DSP(L_cstore), DSP(L_store), DSP(L_and), DSP(L_or), DSP(L_xor), DSP(L_fromr),
@@ -1700,89 +984,19 @@ static void virtual_machine(void) {
          *  past the real ones so the table has no hole - `dispatch[255]`
          *  would have read past the end.  */
         DSP(L_lit32), DSP(L_dovar), DSP(L_dodoes),
-#if ENC != 3
-        /*  LIT64 at 71, the first index past DODOES. Folded opcodes
-         *  start at FOLDBASE (128) and calls at 256, so 71..127 is
-         *  free space in both 16-bit encodings.  */
-        [71] = DSP(L_lit64t),
-#endif
-#if ENC == 1
-        [72] = DSP(L_farcall), [73] = DSP(L_dodoesf),
-#endif
-#if ENC == 3
         DSP(L_lit8), DSP(L_lit8x),
         [0x7C] = DSP(L_lit64), [0x7D] = DSP(L_esc),
-#endif
-#if ENC == 3 && SPEC
         [0x60] = DSP(L_lit0), DSP(L_lit1), DSP(L_litm1), DSP(L_vf), DSP(L_vs),
         DSP(L_lsave), DSP(L_lrest), DSP(L_lstore), DSP(L_lzero),
         DSP(L_zeq), DSP(L_sub), DSP(L_ne), DSP(L_zlt), DSP(L_sgt), DSP(L_2dup), DSP(L_2drop),
         DSP(L_charp), DSP(L_onep), DSP(L_cellp), DSP(L_cells), DSP(L_onem), DSP(L_invert),
         DSP(L_count), DSP(L_aligned), DSP(L_addi), DSP(L_addix), DSP(L_eqi), DSP(L_eqix),
-#endif
-#if FOLD
 #include "vm-fold-table.h"
-#endif
-#if SUPER   /* superinstructions: a pair of primitives per opcode (tools/gen-super.py) */
-#include "vm-super-table.h"
-#endif
-#if OPS10   /* colon words as opcodes, at this design's slots (lab/evolve) */
 #include "vm-ops10-table.h"
-#endif
     };
-#if DISPOFF
     static const void *dispatch[sizeof dispatch_o / sizeof dispatch_o[0]];
     if (!dispatch[0]) { int d_; for (d_ = 0; d_ < (int)(sizeof dispatch_o / sizeof dispatch_o[0]); d_++) dispatch[d_] = DPTR(dispatch_o[d_]); }
-#endif
-#if ENC == 3 && ESCAPE
-    /*  CV8 renumbers the primitive band: the 36 non-escaped primitives
-     *  keep kernel.4's order compacted into 0..35, and the 32 escaped
-     *  ones are reached as ESC + index. dispatch[] is in kernel.4
-     *  order, so both tables are derived from it here rather than
-     *  written out twice.  */
-#if ESCAPE == 2
-    /*  The second level (Iteration 11): also the nine rarest of the rest -
-     *  UM* UM/MOD D+ WRITE READ SP@ SP! RP@ RP! - which are the tail of
-     *  the compacted band (27..35), so no opcode before them moves and the
-     *  compiler's opcode constants (EXIT-OP .. 0BRANCH-OP) still hold. In
-     *  kernel.4 order the escaped are then 27..67, contiguous: 41 of them,
-     *  and 27..67 free - nine slots more.  */
-#define ESC_N 41
-    static const UNS8 esc_k[ESC_N] = { 27,28,29,30,31,32,33,34,35,36,
-        37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,
-        52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67 };
-#else
-#define ESC_N 32
-    static const UNS8 esc_k[ESC_N] = { 32,
-        37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,
-        52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67 };
-#endif
-    const void *cv8_tab[128], *esc_tab[ESC_N];
-    { int i_, n_ = (int)(sizeof dispatch / sizeof dispatch[0]);
-      for (i_ = 0; i_ < 128; i_++) cv8_tab[i_] = (i_ < n_) ? dispatch[i_] : &&L_noop;
-#if ESCAPE == 2
-      for (i_ = 0; i_ < 27; i_++)  cv8_tab[i_] = dispatch[i_];
-      for (i_ = 27; i_ < 68; i_++) cv8_tab[i_] = &&L_noop;          /* freed */
-#else
-      for (i_ = 0; i_ < 32; i_++)  cv8_tab[i_] = dispatch[i_];
-      for (i_ = 32; i_ < 36; i_++) cv8_tab[i_] = dispatch[i_ + 1];  /* SP@..RP! */
-      for (i_ = 36; i_ < 68; i_++) cv8_tab[i_] = &&L_noop;          /* freed */
-#endif
-#if SUPER   /* what this design put in the freed band (lab/evolve): */
-#include "vm-super-esc.h"
-#endif
-#if OPS10   /* assigned here, as dispatch[36..67] still holds the escaped primitives */
-#include "vm-ops10-esc.h"
-#endif
-      for (i_ = 0; i_ < ESC_N; i_++)  esc_tab[i_] = dispatch[esc_k[i_]]; }
-#define dispatch cv8_tab
-#endif
-#if ENC == 3 && HOTCALLS          /* a one-byte call's entry; without, the same code as ever */
-#define HCALL(i) (((i) & 0xE0) == 0xE0 ? &&L_hcall : &&do_call)
-#else
 #define HCALL(i) &&do_call
-#endif
-#if ENC == 3 && TAG2
     /*  The two-bit tag: 0x00-0x3F through this design's 64 one-byte codes,
      *  0x40-0xFF straight to the call handler of their width - no test. A
      *  code names a logical operation (vm-tag2-*.h, the converter's): below
@@ -1793,40 +1007,12 @@ static void virtual_machine(void) {
 /*  Iteration 95, the gene t2wide: no 3-byte call - 10xxxxxx are 64 more
  *  one-byte codes (0x80-0xBF), the calls 01 (2 bytes, 16 KB) and 11 (4
  *  bytes, 1 GB). The map's second half are those codes. */
-#if T2WIDE
-#define T2_ONES 128
-#define T2_IS_OP(t) (((t) & 0x40) == 0)
-#else
 #define T2_ONES 64
 #define T2_IS_OP(t) ((t) < 64)
-#endif
-#if X_JIT     /* the lazy JIT's opcode (JIT.md): a code, no slot in the table */
 #define T2_JIT  0xFFFD
-#if JITDEAD   /* Iteration 710, the gene jitdead: a translated word's trigger - its own code, the same handler */
-#define T2_JITN 0xFFFC
-#define T2JIT(x) (x) == T2_JIT || (x) == T2_JITN ? &&L_x_jit :
-#else
 #define T2JIT(x) (x) == T2_JIT ? &&L_x_jit :
-#endif
-#else
-#define T2JIT(x)
-#endif
-#if OPCALL  /* Iteration 121: the op;CALL opcodes - codes of their own under the tag
-             * (logical 0xFE00 + k), no slot in the 128-entry table, as T2_JIT */
-#define T2_OC0 0xFE00
-    static const void *const oc_tab[] = {
-#include "vm-opcall-table.h"
-    };
-#define T2OC(x) ((x) >= T2_OC0 && (x) - T2_OC0 < (int)(sizeof oc_tab / sizeof oc_tab[0])) ? oc_tab[(x) - T2_OC0] :
-#else
 #define T2OC(x)
-#endif
-#if ESCAPE
-#define T2OP(x) (T2JIT(x) T2OC(x) (x) == T2_ESC ? &&L_t2esc : (x) == T2_NONE ? &&L_t2bad \
-                 : (x) < 128 ? dispatch[(x)] : (x) - 128 < ESC_N ? esc_tab[(x) - 128] : &&L_t2bad)
-#else
 #define T2OP(x) (T2JIT(x) T2OC(x) (x) == T2_ESC ? &&L_t2esc : (x) >= n_ ? &&L_t2bad : dispatch[(x)])
-#endif
     static const void *t2tab[256], *t2esc[256];
     if (!t2tab[0]) {
         static const UNS16 one_[T2_ONES] = {
@@ -1838,95 +1024,29 @@ static void virtual_machine(void) {
         int i_, n_ = (int)(sizeof dispatch / sizeof dispatch[0]);
         (void)n_;
         for (i_ = 0; i_ < 256; i_++) {
-#if T2WIDE
-            t2tab[i_] = i_ < 64 ? T2OP(one_[i_]) : i_ < 128 ? &&L_t2call2
-                      : i_ < 192 ? T2OP(one_[i_ - 64]) : &&L_t2call4;
-#else
             t2tab[i_] = i_ < 64 ? T2OP(one_[i_]) : i_ < 128 ? &&L_t2call2
                       : i_ < 192 ? &&L_t2call3 : &&L_t2call4;
-#endif
             t2esc[i_] = T2OP(esc_[i_]);
         }
     }
-#endif
-#if ENC == 3 && DISPATCH256
-    /*  Same handlers, but indexed by the whole byte: 0x80-0xFF all land
-     *  on do_call, so no test is needed to tell an opcode from a call. */
-    /*  Static, and filled once: s8 re-enters this function every time
-     *  native code runs a word it could not translate, and a local table
-     *  refilled on every entry made s8 two to four times slower. */
-    static const void *dtab256[256];
-    if (!dtab256[0]) {
-        int i_, n_ = (int)(sizeof dispatch / sizeof dispatch[0]);
-        for (i_ = 0; i_ < 256; i_++)
-            dtab256[i_] = (i_ < n_ && i_ < 128) ? dispatch[i_] : HCALL(i_);
-    }
-#endif
 
-#if ENC == 3 && TAG2
 /*  One byte, one indirect jump: a call's three widths are three entries
  *  of the table, so no opcode-or-call test either.  */
 #define NEXT() do { \
         PROFIP(ip); t = BYTE(ip); ip += 1; if (T2_IS_OP(t)) PROF(t); goto *t2tab[t]; \
     } while (0)
-#elif ENC == 3
-/*  Every handler keeps its own opcode dispatch (what the branch predictor
- *  needs), but the call path - decode, RPUSH, limit check - exists once.
- *  GCC otherwise replicates ~50 bytes of it into all ~120 handlers.  */
-#if DISPATCH256
-#define NEXT() do { \
-        PROFIP(ip); t = BYTE(ip); ip += 1; PROF(t); goto *dtab256[t]; \
-    } while (0)
-#elif SIGNTEST
-/*  Load the byte sign-extended: an opcode is then just t >= 0, one
- *  branch-on-sign (bgez / tbz / js) with no constant and no compare.
- *  RISC-V otherwise rematerialises 127 for bltu on every dispatch.  */
-#define NEXT() do { \
-        PROFIP(ip); t = (UNS64)(INT64)(int8_t)BYTE(ip); \
-        if ((INT64)t >= 0) { ip += 1; PROF(t); goto *dispatch[t]; } \
-        goto do_call; \
-    } while (0)
-#else
-#define NEXT() do { \
-        PROFIP(ip); t = BYTE(ip); \
-        if (t < 0x80) { ip += 1; PROF(t); goto *dispatch[t]; } \
-        goto do_call; \
-    } while (0)
-#endif
-#else
-#define NEXT() do { \
-        t = TOK(ip); ip += 2; \
-        if (t < 256) { PROF(t); goto *dispatch[t]; } \
-        PROF(256); PROFC(t); RPUSH(ip); ip = CALLTARGET(t); TRACE_CALL(); \
-        goto next; \
-    } while (0)
-#endif
 
 next:
     NEXT();
-#if ENC == 3 && TAG2
     /*  t holds the first byte (NEXT), ip is past it.  */
 L_t2call2: t = ((t & 0x3F) << 8) | BYTE(ip); ip += 1; goto t2call;
-#if !T2WIDE
 L_t2call3: t = ((t & 0x3F) << 16) | ((UNS64)BYTE(ip) << 8) | BYTE(ip + 1); ip += 2; goto t2call;
-#endif
 L_t2call4: t = ((t & 0x3F) << 24) | ((UNS64)BYTE(ip) << 16) | ((UNS64)BYTE(ip + 1) << 8)
                | BYTE(ip + 2); ip += 3;
 t2call:    PROF(256); PROFRET(ip, t); RPUSH(ip); ip = cbase + t; TRACE_CALL(); NEXT();
 L_t2esc:   t = BYTE(ip); ip += 1; goto *t2esc[t];
 L_t2bad:   write_str(2, "relf: no operation has this code\n"); exit(70);
-#endif
-#if ENC == 3
 do_call:
-#if DISPATCH256
-    /*  ip is already past the first byte here.  */
-    if (t & 0x40) { t = ((t & 0x3F) << 16) | ((UNS64)BYTE(ip) << 8) | BYTE(ip + 1);
-                    ip += 2; }
-    else          { t = ((t & 0x3F) << 8) | BYTE(ip); ip += 1; }
-#else
-#if HOTCALLS
-    if ((t & 0xE0) == 0xE0) { ip += 1; goto L_hcall; }   /* the low byte, as SIGNTEST sign-extends */
-#endif
     if (t & 0x40) {                       /* 11xxxxxx: 22-bit target */
         t = ((t & 0x3F) << 16) | ((UNS64)BYTE(ip + 1) << 8) | BYTE(ip + 2);
         ip += 3;
@@ -1934,84 +1054,21 @@ do_call:
         t = ((t & 0x3F) << 8) | BYTE(ip + 1);
         ip += 2;
     }
-#endif
     PROF(256); RPUSH(ip); ip = cbase + (t << SCALE); TRACE_CALL();
     NEXT();
-#endif
-#if ENC == 3 && HOTCALLS
-L_hcall:   /* one-byte call: t holds the byte (0xE0-0xFF), ip is past it */
-    PROF(256); RPUSH(ip); ip = cbase + hot_tab[t & 0x1F]; TRACE_CALL(); NEXT();
-#endif
 
 L_noop:    /* noop    */ NEXT();
 L_exit:    /* exit    */ ip = RS; rp += CELL_BYTES; NEXT();
 L_lit: PUSHT(OPND16(ip)); ip += 2; NEXT();
-#if ENC == 3
 L_lit8: PUSHT(BYTE(ip)); ip += 1; NEXT();
 L_lit8x: PUSHT(BYTE(ip)); ip = RS; rp += CELL_BYTES; NEXT();
 L_lit32: SPILL();   /* lit32   */ { UNS64 v = LD32(ip);
                            if (v & 0x80000000u) v |= ~(UNS64)0xFFFFFFFFu;
                            PUSH(v); ip += 4; } FILLNEXT();
-#else
-L_lit32: SPILL();   /* lit32   */ { UNS64 v = (UNS64)TOK(ip) | ((UNS64)TOK(ip + 2) << 16);
-                           if (v & 0x80000000u) v |= ~(UNS64)0xFFFFFFFFu;
-                           PUSH(v); ip += 4; } FILLNEXT();
-/*  A literal too wide for LIT32's sign-extended 32 bits, as CELL_BYTES/2
- *  tokens, little end first. The 16-bit encodings did not have this: the
- *  translator masked every literal to 32 bits and a wider one was
- *  silently truncated. Nothing noticed, because no image in these
- *  encodings had ever COMPILED a literal - they were all translated from
- *  a cell image whose own constants happened to fit. The first thing to
- *  find it was the CORE suite's MAX-INT on a 64-bit cell.  */
-L_lit64t: SPILL();  /* lit64   */ { UNS64 v = 0; int k_;
-                           for (k_ = 0; k_ < CELL_BYTES / 2; k_++)
-                               v |= (UNS64)TOK(ip + 2 * k_) << (16 * k_);
-                           PUSH(v); ip += CELL_BYTES; } FILLNEXT();
-#endif
-#if ENC == 1
-/*  FARCALL: [72][low 16][high 16] - a call to an absolute byte offset
- *  from the image base, bypassing the word table entirely.
- *
- *  SOD16 needs this to compile anything. Its table is derived at load
- *  by walking the dictionary chain, sized to exactly the words that
- *  were in the image, and malloc'd once; a word defined afterwards has
- *  no entry and therefore no number that a call token could name. The
- *  table is the whole point of the encoding and it is also the reason
- *  the encoding cannot host its own compiler without an escape.
- *
- *  CPT16, one step later, needs nothing of the kind: it computes the
- *  target from the address. That contrast is the argument for deleting
- *  the table, and this opcode is what makes it measurable rather than
- *  hypothetical.  */
-L_farcall: SPILL(); { UNS64 off = (UNS64)TOK(ip) | ((UNS64)TOK(ip + 2) << 16);
-             RPUSH(ip + 4); ip = (UNS64)(uintptr_t)base + off; }
-           goto next;
-/*  DODOES with an address instead of a word number, for a DOES> word
- *  created after load. Body is [DODOESF][offset/2][pad][PFA].
- *
- *  The operand is ONE token, not two, and that is forced by the layout
- *  rather than chosen: CREATE reserves exactly one cell before the
- *  parameter field, so on a 4-byte cell there are four bytes to
- *  overwrite and a 32-bit offset does not fit. Bodies are 2-byte
- *  aligned, so halving the offset costs nothing and reaches 128 KB.
- *  Past that the compiler refuses rather than truncating.  */
-L_dodoesf: SPILL(); { UNS64 off = (UNS64)TOK(ip) << 1;
-             RPUSH((ip + 2 + CELL_BYTES - 1) & ~(UNS64)(CELL_BYTES - 1));
-             ip = (UNS64)(uintptr_t)base + off; }
-           goto next;
-#endif
-#if ENC == 3 && SPEC
 /*  Specialised opcodes, each borrowed from another VM (CV8.md 10).
  *  The slot/variable operand is a 16-bit little-endian value v; the
  *  address is base + (v << SCALE), the same compressed pointer calls use. */
-#if VARSLOT
-#define SLOT() (t = BYTE(ip), \
-        (t & 0x80) ? (t = ((t & 0x7F) << 16) | ((UNS64)BYTE(ip + 1) << 8) \
-                         | BYTE(ip + 2), ip += 3, cbase + (t << SCALE)) \
-                   : (t = (t << 8) | BYTE(ip + 1), ip += 2, cbase + (t << SCALE)))
-#else
 #define SLOT() (t = LD16(ip), ip += 2, cbase + (t << SCALE))
-#endif
 L_lit0: PUSHT(0); NEXT();
 L_lit1: PUSHT(1); NEXT();
 L_litm1: PUSHT(~(UNS64)0); NEXT();
@@ -2059,8 +1116,6 @@ L_addi: tos += (UNS64)(INT64)(int8_t)BYTE(ip); ip += 1; NEXT();
 L_addix: tos += (UNS64)(INT64)(int8_t)BYTE(ip); ip = RS; rp += CELL_BYTES; NEXT();
 L_eqi: tos = -(UNS64)(tos == (UNS64)(INT64)(int8_t)BYTE(ip)); ip += 1; NEXT();
 L_eqix: tos = -(UNS64)(tos == (UNS64)(INT64)(int8_t)BYTE(ip)); ip = RS; rp += CELL_BYTES; NEXT();
-#endif
-#if ENC == 3 && OPS10
 /*  relf's format-10 opcodes: kernel colon words given opcodes from the
  *  free slots, per design (tools/sod16.py X_OPS10, lab/evolve), each only
  *  where its compiled body is exactly the definition here. As opcodes the
@@ -2076,9 +1131,6 @@ L_x_execute: { UNS64 x_ = tos; POPT(); RPUSH(ip); ip = x_; } NEXT();
 L_x_i: PUSHT(RS); NEXT();
 L_x_j: PUSHT(CELL(rp + 2 * CELL_BYTES)); NEXT();
 L_x_unloop:    rp += 2 * CELL_BYTES; NEXT();                                        /* UNLOOP  */
-#if X_IPLUS
-L_x_iplus: tos += RS; NEXT();
-#endif
 L_x_do: { RPUSH(NOS); RPUSH(tos); tos = CELL(dsp + CELL_BYTES); dsp += 2 * CELL_BYTES; } NEXT();
 /*  The loop words with an operand: where the colon word jumps to its
  *  return address plus the operand cell, these take the branch offset
@@ -2112,118 +1164,55 @@ L_x_ultbr8: t = NOS < tos; dsp += CELL_BYTES; POPT(); if (t) ip += 1; else ip +=
  *  (EQI then ?BRANCH: the immediate byte, then the offset). Each pair is
  *  compiled only in a design that has it (-DX_NEBR ..., from lab/evolve),
  *  so no other engine changes - unused code moves GCC's layout too.  */
-#if X_NEBR
-L_x_nebr: t = NOS != tos; dsp += CELL_BYTES; POPT(); if (t) ip += 2; else ip += (int16_t)LD16(ip); NEXT();
-L_x_nebr8: t = NOS != tos; dsp += CELL_BYTES; POPT(); if (t) ip += 1; else ip += (int8_t)BYTE(ip); NEXT();
-#endif
-#if X_SGTBR
-L_x_sgtbr: t = (INT64)NOS > (INT64)tos; dsp += CELL_BYTES; POPT(); if (t) ip += 2; else ip += (int16_t)LD16(ip); NEXT();
-L_x_sgtbr8: t = (INT64)NOS > (INT64)tos; dsp += CELL_BYTES; POPT(); if (t) ip += 1; else ip += (int8_t)BYTE(ip); NEXT();
-#endif
-#if X_ZLTBR
-L_x_zltbr: t = (INT64)tos < 0; POPT(); if (t) ip += 2; else ip += (int16_t)LD16(ip); NEXT();
-L_x_zltbr8: t = (INT64)tos < 0; POPT(); if (t) ip += 1; else ip += (int8_t)BYTE(ip); NEXT();
-#endif
-#if X_EQIBR
-L_x_eqibr: t = tos == (UNS64)(INT64)(int8_t)BYTE(ip); ip += 1; POPT(); if (t) ip += 2; else ip += (int16_t)LD16(ip); NEXT();
-L_x_eqibr8: t = tos == (UNS64)(INT64)(int8_t)BYTE(ip); ip += 1; POPT(); if (t) ip += 1; else ip += (int8_t)BYTE(ip); NEXT();
-#endif
 /*  Iteration 33: DUP ?BRANCH and OVER ?BRANCH - the test KEEPS its value:
  *  5.8-6.2% and 0.5-0.8% of the front designs' image dispatches
  *  (lab/evolve/regprice.py), which the pairs could not fuse - ?BRANCH
  *  carries an operand. Nothing popped; compiled only where a design has
  *  them, as Iteration 12's.  */
-#if X_DUPBR
-L_x_dupbr: if (tos) ip += 2; else ip += (int16_t)LD16(ip); NEXT();
-L_x_dupbr8: if (tos) ip += 1; else ip += (int8_t)BYTE(ip); NEXT();
-#endif
-#if X_OVERBR
-L_x_overbr: if (NOS) ip += 2; else ip += (int16_t)LD16(ip); NEXT();
-L_x_overbr8: if (NOS) ip += 1; else ip += (int8_t)BYTE(ip); NEXT();
-#endif
 /*  Iteration 34: DUP 0= ?BRANCH kept - jumps when the top is NOT zero, and
  *  keeps it (3.4-4.3%) - and SWAP n + : ( a b -- b a+n ), ADDI's immediate
  *  (3.7-5.0%; lab/evolve/regprice.py).  */
-#if X_DUPNBR
-L_x_dupnbr: if (tos) ip += (int16_t)LD16(ip); else ip += 2; NEXT();
-L_x_dupnbr8: if (tos) ip += (int8_t)BYTE(ip); else ip += 1; NEXT();
-#endif
-#if X_SWAPADDI
-L_x_swapaddi: t = NOS; NOS = tos; tos = t + (UNS64)(INT64)(int8_t)BYTE(ip); ip += 1; NEXT();
-#endif
 /*  Iteration 176, the hybrid's keeping forms: an operation on the top with an
  *  immediate, the top kept - DUP n + and DUP n < (fib's DUP -1 + and DUP 2 <),
  *  one dispatch for three. results/price-hybrid.md.  */
-#if X_DUPADDI
-L_x_dupaddi: PUSHT(tos); tos = tos + (UNS64)(INT64)(int8_t)BYTE(ip); ip += 1; NEXT();
-#endif
-#if X_DUPLTI
-L_x_duplti: PUSHT(tos); tos = -(UNS64)((INT64)tos < (INT64)(int8_t)BYTE(ip)); ip += 1; NEXT();
-#endif
 /*  Iteration 50: FILL and CMOVE, the kernel's byte loops (12-14 dispatches a
  *  byte in Forth; CMOVE 5-7% of kernel, parse and corpus), as opcodes - a
  *  byte at a time, ascending, as the loops: CMOVE's overlap behaves the same.  */
-#if X_FILL
 L_x_fill: { UNS64 c_ = tos, u_ = NOS, a_ = CELL(dsp + CELL_BYTES); tos = CELL(dsp + 2 * CELL_BYTES); dsp += 3 * CELL_BYTES; while (u_) { BYTE(a_) = (UNS8)c_; a_++; u_--; } } NEXT();
-#endif
-#if X_CMOVE
-L_x_cmove: { UNS64 u_ = tos, d_ = NOS, s_ = CELL(dsp + CELL_BYTES); tos = CELL(dsp + 2 * CELL_BYTES); dsp += 3 * CELL_BYTES; while (u_) { BYTE(d_) = BYTE(s_); s_++; d_++; u_--; } } NEXT();
-#endif
 /*  Iteration 51: THREAD-FIND ( nfa namebuf --- nfa' | 0 ) - the byte-header
  *  dictionary's walk along one thread (forth/cv8b-kfast.4): count, then the
  *  bytes (NAME=?), then the link back - NEXT-NFA8's three forms. ~20
  *  dispatches a candidate word in Forth; 37-63% of kernel, parse, corpus.  */
-#if X_THREADFIND
 L_x_threadfind: { UNS64 nb_ = tos, a_ = NOS; dsp += CELL_BYTES; NAME_WALK(a_, nb_); tos = a_; } NEXT();
-#endif
 /*  Iteration 54: the input side - SCAN and SKIP ( c-addr u c --- c-addr' u' ),
  *  the kernel's character loops, and TABS>BL ( c-addr u --- ), REFILL's tab
  *  loop (forth/cv8b-kinput.4): a character at a time, as the loops; the
  *  character compared as a cell, as = and - compare it.  */
-#if X_SCAN
 L_x_scan: { UNS64 c_ = tos, u_ = NOS, a_ = CELL(dsp + CELL_BYTES); dsp += CELL_BYTES; if (c_ == 32) while (u_ && BYTE(a_) > 32) { a_++; u_--; } else while (u_ && (UNS64)BYTE(a_) != c_) { a_++; u_--; } NOS = a_; tos = u_; } NEXT();
-#endif
-#if X_SKIP
 L_x_skip: { UNS64 c_ = tos, u_ = NOS, a_ = CELL(dsp + CELL_BYTES); dsp += CELL_BYTES; if (c_ == 32) while (u_ && BYTE(a_) <= 32) { a_++; u_--; } else while (u_ && (UNS64)BYTE(a_) == c_) { a_++; u_--; } NOS = a_; tos = u_; } NEXT();
-#endif
 /*  (PARSE) ( addr u c --- a1 len adv ): SKIP then SCAN, the string between and
  *  how far >IN moves (kinput's PARSE8). HASH ( c-addr u #threads --- n ): the
  *  kernel's, exactly - cross.4's THASH must agree. PLACE ( addr len c-addr --- ). */
-#if X_PARSE
 L_x_parse: { UNS64 c_ = tos, u_ = NOS, a_ = CELL(dsp + CELL_BYTES), p_ = a_, s_; if (c_ == 32) { while (u_ && BYTE(p_) <= 32) { p_++; u_--; } s_ = p_; while (u_ && BYTE(p_) > 32) { p_++; u_--; } } else { while (u_ && (UNS64)BYTE(p_) == c_) { p_++; u_--; } s_ = p_; while (u_ && (UNS64)BYTE(p_) != c_) { p_++; u_--; } } CELL(dsp + CELL_BYTES) = s_; NOS = p_ - s_; tos = (p_ - a_) + (u_ ? 1 : 0); } NEXT();
-#endif
-#if X_HASH
 L_x_hash: { UNS64 t_ = tos, u_ = NOS, a_ = CELL(dsp + CELL_BYTES), h_; dsp += 2 * CELL_BYTES; h_ = (UNS64)BYTE(a_) << 1; if ((INT64)u_ > 1) h_ ^= (UNS64)BYTE(a_ + 1) << 2; tos = CHAIN(h_ ^ u_, t_); } NEXT();
-#endif
 /*  Iteration 57: (FIND) ( c-addr nb ctx n --- c-addr 0 | xt 1 | xt -1 ) -
  *  the kernel's FIND with kfast's SEARCH-WORDLIST8 (forth/cv8b-klookup.4):
  *  the last wordlist not searched twice; from the top of the search order,
  *  the name to NAMEBUF (32 MIN, PLACE), HASH, the thread's head, THREAD-FIND's
  *  walk, NAME>8 and the immediate bit.  */
-#if X_FIND
 L_x_find: { UNS64 n_ = tos, ctx_ = NOS, nb_ = CELL(dsp + CELL_BYTES), c_ = CELL(dsp + 2 * CELL_BYTES), x_ = c_, r_ = 0; NF_SKIP(c_, n_); if ((INT64)n_ > 1 && CELL(ctx_ + (n_ - 1) * CELL_BYTES) == CELL(ctx_ + (n_ - 2) * CELL_BYTES)) n_--; while (n_) { UNS64 w_, u_, k_, h_, a_; n_--; w_ = CELL(ctx_ + n_ * CELL_BYTES); u_ = BYTE(c_); if ((INT64)u_ > 32) u_ = 32; BYTE(nb_) = (UNS8)u_; for (k_ = 0; k_ < u_; k_++) BYTE(nb_ + 1 + k_) = BYTE(c_ + 1 + k_); h_ = (UNS64)BYTE(nb_ + 1) << 1; if ((INT64)u_ > 1) h_ ^= (UNS64)BYTE(nb_ + 2) << 2; h_ = CHAIN(h_ ^ u_, CELL(w_)); a_ = CELL(w_ + (h_ + 1) * CELL_BYTES); NAME_WALK(a_, nb_); if (a_) { x_ = a_ + 1 + (BYTE(a_) & 31); r_ = (BYTE(a_) & 64) ? 1 : (UNS64)-1; break; } } dsp += 2 * CELL_BYTES; NOS = x_; tos = r_; } NEXT();
-#endif
 /*  (>NUMBER) ( ud c-addr u base --- ud2 c-addr2 u2 ) - the kernel's >NUMBER
  *  with BASE @ given (klookup's >NUMBER8): DIGIT?'s test exactly - '0'-'9',
  *  nothing between '9' and 'A', then A on, below base (signed) - and ud*base
  *  + digit as the kernel does it: UM* of the low cell, * of the high, D+.  */
-#if X_TONUMBER
 L_x_tonumber: { UNS64 b_ = tos, u_ = NOS, a_ = CELL(dsp + CELL_BYTES), hi_ = CELL(dsp + 2 * CELL_BYTES), lo_ = CELL(dsp + 3 * CELL_BYTES); while (u_) { INT64 d_ = (INT64)BYTE(a_) - 48; UNS64 ph_, pl_; if (d_ < 0 || (d_ > 9 && d_ < 17)) break; if (d_ > 9) d_ -= 7; if (!(d_ < (INT64)b_)) break; ph_ = lo_; pl_ = b_; umul(&ph_, &pl_); hi_ = ph_ + hi_ * b_; lo_ = pl_ + (UNS64)d_; if (lo_ < pl_) hi_++; a_++; u_--; } dsp += CELL_BYTES; tos = u_; NOS = a_; CELL(dsp + CELL_BYTES) = hi_; CELL(dsp + 2 * CELL_BYTES) = lo_; } NEXT();
-#endif
-#if X_NUMBERQ
-L_x_numberq: { UNS64 p_ = tos, b_ = NOS, a_ = CELL(dsp + CELL_BYTES), lo_, hi_; tos = numberq(a_, b_, p_, &lo_, &hi_); CELL(dsp + CELL_BYTES) = lo_; NOS = hi_; } NEXT();
-#endif
-#if X_PLACE
 L_x_place: { UNS64 d_ = tos, n_ = NOS, s_ = CELL(dsp + CELL_BYTES); tos = CELL(dsp + 2 * CELL_BYTES); dsp += 3 * CELL_BYTES; BYTE(d_) = (UNS8)n_; d_++; while (n_) { BYTE(d_) = BYTE(s_); d_++; s_++; n_--; } } NEXT();
-#endif
 L_x_qdo: { UNS64 n2_ = tos, n1_ = NOS; tos = CELL(dsp + CELL_BYTES); dsp += 2 * CELL_BYTES; if (n1_ != n2_) { RPUSH(n1_); RPUSH(n2_); ip += 2; } else ip += BROFF(ip); } NEXT();
 L_x_leave: rp += 2 * CELL_BYTES; ip += (int16_t)LD16(ip); NEXT();                        /* (LEAVE) */
 L_x_loop:  { UNS64 i_ = RS + 1;                                                  /* (LOOP)  */
              if (i_ == CELL(rp + CELL_BYTES)) { rp += 2 * CELL_BYTES; ip += 2; }
              else { CELL(rp) = i_; ip += (int16_t)LD16(ip); } } NEXT();
 L_x_ploop: { UNS64 n_ = tos, i_ = RS, l_ = CELL(rp + CELL_BYTES), j_ = i_ + n_; POPT(); if ((INT64)(((i_ - l_) ^ (j_ - l_)) & ((i_ - l_) ^ n_)) < 0) { rp += 2 * CELL_BYTES; ip += 2; } else { CELL(rp) = j_; ip += BROFF(ip); } } NEXT();
-#endif
-#if ENC == 3
 L_lit64: SPILL();   /* lit64: a full cell, little-endian. CELL_BYTES bytes.      */
     { UNS64 v = 0; int i_;
       for (i_ = CELL_BYTES - 1; i_ >= 0; i_--) v = (v << 8) | BYTE(ip + i_);
@@ -2232,13 +1221,7 @@ L_esc:     /*  The escaped band: one more byte selects an OS/libc
             *  primitive. Half the primitive band was these, for 3.2% of
             *  static sites and 0.006% of dispatches; behind an escape
             *  they cost a byte each and free 32 opcodes.  */
-#if ESCAPE
-    t = BYTE(ip); ip += 1; PROF(t); goto *esc_tab[t];
-#else
     bad_image(7);
-#endif
-#endif
-#if X_JIT
 /*  JIT.md (Iteration 80): a colon word compiled at run time begins [JIT]
  *  [four bytes] - its length, top bit set, until its first call; then
  *  the native code's offset (engine/jit.c), or 0: it stays bytecode.
@@ -2246,72 +1229,31 @@ L_esc:     /*  The escaped band: one more byte selects an OS/libc
  *  EXIT does. The return stack crosses in jit_rp, for loops and >R.
  *  Here among the ordinary handlers: gen-tos.py must wrap it in SPILL
  *  and FILL - after the tag's call handlers it is left bare (Iteration 81). */
-#if JITDEAD
-/*  Iteration 710 (jitdead, engine/jit.c): [JIT] - translated now; [JITN][offset] - native. Left bytecode, the
- *  trigger is a NOOP and the body follows it - ip is there already.  */
-L_x_jit: SPILL();   { uint32_t f_;
-             jit_cbase = cbase;
-             f_ = BYTE(ip - 1) == JIT_CODE ? jit_word(ip - 1, 0) : jit_ld32(ip);
-#else
 L_x_jit: SPILL();   { uint32_t f_ = jit_ld32(ip);
              jit_cbase = cbase;
              if (f_ & 0x80000000u) f_ = jit_word(ip - 1, 0);
-#endif
              if (JIT_NATIVE(f_)) {
                  spn_st r_;
-#if JITRP && defined(__x86_64__)
-                 spn_rpr = (ucell)rp;                  /* 465: handed over in the register */
-#else
                  jit_rp = (ucell)rp;
-#endif
                  /* the stack in memory here (gen-tos.py spills around a handler it
                     has no rule for): dsp at the top; native code wants sp at the
                     second, the top apart - SPN's convention */
-#if JITMUL
                  if (jit_call(f_, (cell *)(uintptr_t)(dsp + CELL_BYTES), (cell)DS0, &r_)) {   /* 475: a zero divisor in native code */
                      rp = JIT_RP_GET(); dsp = (UNS64)(uintptr_t)jit_tsp - CELL_BYTES;
                      if (jit_rip) { DS0 = (UNS64)jit_ttos; ip = jit_rip; jit_rip = 0; FILLNEXT(); }   /* 488: (ABORT") true - the interpreter runs the call */
                      DS0 = (UNS64)-10; RPUSH(ip); ip = cbase + throw_off; FILLNEXT();            /* as L_umdiv's DIV0 */
                  }
-#else
-                 r_ = ((spn_st (SPN_CC *)(cell *, cell))(void *)(jit_mem + f_))((cell *)(uintptr_t)(dsp + CELL_BYTES), (cell)DS0);
-#endif
                  rp = JIT_RP_GET(); dsp = (UNS64)(uintptr_t)SPN_SP(r_) - CELL_BYTES; DS0 = (UNS64)SPN_TOS(r_);
                  ip = RS; rp += CELL_BYTES;
-#if JITDEAD
-             } else { if (JIT_REPOINT(f_)) jit_repoint(ip - 1, RS); } } FILLNEXT();   /* bytecode: its caller skips the NOOP next time */
-#else
              } else { if (JIT_REPOINT(f_)) jit_repoint(ip - 1, RS); ip += 4; } } FILLNEXT();   /* bytecode: its caller skips the header next time */
-#endif
-#endif
 L_dovar: PUSHT((ip + (TAG2 ? 4 : 3) + CELL_BYTES - 1) & ~(UNS64)(CELL_BYTES - 1)); ip = RS; rp += CELL_BYTES; NEXT();
 L_dodoes:  /* [DODOES][tail][pad][PFA] -> the tail's R> finds the PFA */
-#if ENC == 3 && TAG2
     /*  Tag 2: always the 4-byte call, 11 + 30 bits, in the 4 bytes CREATE
      *  reserved - the parameter field where DOVAR puts it.  */
     t = ((UNS64)(BYTE(ip) & 0x3F) << 24) | ((UNS64)BYTE(ip + 1) << 16) | ((UNS64)BYTE(ip + 2) << 8) | BYTE(ip + 3);
     RPUSH((ip + 4 + CELL_BYTES - 1) & ~(UNS64)(CELL_BYTES - 1));
     ip = cbase + t; NEXT();
-#elif ENC == 3
-    if (BYTE(ip) & 0x40) {
-        t = ((BYTE(ip) & 0x3F) << 16) | ((UNS64)BYTE(ip + 1) << 8) | BYTE(ip + 2);
-        t <<= (CELL_BYTES == 8 ? 3 : 2) - SCALE;  /* Iteration 416: a far DOES> call counts cells - its tail is aligned */
-        RPUSH((ip + 3 + CELL_BYTES - 1) & ~(UNS64)(CELL_BYTES - 1));
-    } else {
-        t = ((BYTE(ip) & 0x3F) << 8) | BYTE(ip + 1);
-        RPUSH((ip + 2 + CELL_BYTES - 1) & ~(UNS64)(CELL_BYTES - 1));
-    }
-    ip = cbase + (t << SCALE); NEXT();
-#else
-    t = TOK(ip);
-    RPUSH((ip + 2 + CELL_BYTES - 1) & ~(UNS64)(CELL_BYTES - 1));
-    ip = CALLTARGET(t); NEXT();
-#endif
-#if ENC == 3
 L_branch:  /* branch  */ ip += (int16_t)LD16(ip); NEXT();
-#else
-L_branch:  /* branch  */ ip += 2 * (int16_t)TOK(ip); NEXT();
-#endif
 L_0branch: t = tos; POPT(); if (t) ip += 2; else ip += BROFF(ip); NEXT();
 L_drop: POPT(); NEXT();
 L_dup: PUSHT(tos); NEXT();
@@ -2358,9 +1300,6 @@ L_spfetch: SPILL(); /* sp@     */ PUSH(dsp + CELL_BYTES); FILLNEXT();
 L_spstore: SPILL(); /* sp!     */ dsp = DS0; FILLNEXT();
 L_rpfetch: SPILL(); /* rp@     */ PUSH(rp); FILLNEXT();
 L_rpstore: SPILL(); /* rp!     */ rp = DS0; dsp += CELL_BYTES;
-#if JITEXEC && JITMUL
-    if (JIT_PAST(rp)) jit_unwind(rp, dsp, ip);  /* 672: a CATCH in an outer interpreter - its frames */
-#endif
     FILLNEXT();
 
 L_openfile: SPILL(); { /* c-addr u fam --- fid ior */
@@ -2453,38 +1392,6 @@ L_writefile: SPILL(); { /* c-addr u fid --- ior */
     dsp += 2 * CELL_BYTES;
     FILLNEXT();
 }
-#if !SYSC
-L_system: SPILL(); { t_flush(); /* c-addr u --- ior */
-    UNS64 addr = DS1, len = DS0;
-    UNS8 saved;
-    pid_t pid;
-    long ior;
-    int status = 0;
-    char *argv[4];
-
-    saved = BYTE(addr + len);
-    BYTE(addr + len) = 0;
-    argv[0] = "/bin/sh";
-    argv[1] = "-c";
-    argv[2] = (char*)(uintptr_t)addr;
-    argv[3] = 0;
-    pid = fork();
-    if (pid == 0) {
-        execve("/bin/sh", argv, environ);
-        _exit(127);
-    }
-    if (pid > 0) {
-        waitpid(pid, &status, 0);
-        ior = (status >> 8) & 0xff;
-    } else {
-        ior = 200;
-    }
-    BYTE(addr + len) = saved;
-    DS1 = (UNS64)ior;
-    dsp += CELL_BYTES;
-    FILLNEXT();
-}
-#endif /* !SYSC */
 L_reposfile: SPILL(); {/* ud fid --- ior */
     /*  ANS: ( ud fileid -- ior ) - the offset a double, low cell under the
      *  high one; the ior 0 or 200. It took one cell and returned the new
@@ -2548,7 +1455,6 @@ L_filesize: SPILL(); { /* fid --- ud ior */
  *  already being built fresh in a scratch buffer, not sliced out of
  *  live source text the way OPEN-FILE's c-addr/u pair typically is).
  */
-#if SYSC
 /* The gene sysc (Iteration 133): one system call in FORK's place, the shell's
  * process and environment words written in Forth on it (forth/shell-sysc.4);
  * the other seventeen of them gone. ( block num --- r ): the six arguments in
@@ -2559,12 +1465,10 @@ L_syscall: SPILL(); {
     long num = (long)(INT64)DS0, r;
     const UNS64 *a = (const UNS64 *)(uintptr_t)DS1;
     t_flush();
-#if FSYS
     /*  -4 (Iteration 202): fid a[0]'s read-ahead dropped, as the native READ-FILE
      *  and the positioning words did first - file-sysc.4's need it: READ-LINE,
      *  native, reads ahead.  */
     if (num == -4) { t_fdrop((int)a[0]); r = 0; } else
-#endif
     if (num < 0) r = num == -1 ? (long)g_argc : num == -2 ? (long)(uintptr_t)g_argv : num == -3 ? (long)(uintptr_t)environ : -1;
     else {
         if (num == 60 || num == 231) { PROFDUMP; }
@@ -2575,7 +1479,7 @@ L_syscall: SPILL(); {
         } else if ((num = sysc_i386(num)) < 0) r = -38;        /* sysc_done for a handler. ENOSYS */
         else
 #endif
-        r = SYSCALL6(num, a[0], a[1], a[2], a[3], a[4], a[5]);
+        r = HOSTCALL(num, a);
         if (r == -1) r = -(long)errno;
     }
     DS1 = (UNS64)(INT64)r;
@@ -2584,179 +1488,6 @@ L_syscall: SPILL(); {
 }
 L_nosys: SPILL();   /* a primitive the gene sysc removed: the shell's are Forth now */
     t_flush(); _exit(70);
-#endif
-#if !SYSC
-L_fork: SPILL(); /* --- pid */
-     t_flush();PUSH((UNS64)(INT64)fork());
-    FILLNEXT();
-#endif /* !SYSC */
-#if !SYSC
-L_execve: SPILL(); { t_flush(); /* argv-addr path-addr --- ior */
-    char *path = (char*)(uintptr_t)DS0;
-    char **argv = (char**)(uintptr_t)DS1;
-    execve(path, argv, environ);
-    /* only reached if execve itself failed */
-    DS1 = (UNS64)200;
-    dsp += CELL_BYTES;
-    FILLNEXT();
-}
-#endif /* !SYSC */
-#if !SYSC
-L_waitpid: SPILL(); { /* pid --- status ior */
-    int status = 0;
-    pid_t r = waitpid((pid_t)(INT64)DS0, &status, 0);
-    if (r < 0) {
-        DS0 = (UNS64)(INT64)-1;
-        PUSH(200);
-    } else {
-        DS0 = (UNS64)(INT64)status;
-        PUSH(0);
-    }
-    FILLNEXT();
-}
-#endif /* !SYSC */
-#if !SYSC
-L_pipe: SPILL(); { /* --- fd-read fd-write ior */
-    int fds[2];
-    if (pipe(fds) < 0) {
-        PUSH(0); PUSH(0); PUSH(200);
-    } else {
-        PUSH((UNS64)fds[0]); PUSH((UNS64)fds[1]); PUSH(0);
-    }
-    FILLNEXT();
-}
-#endif /* !SYSC */
-#if !SYSC
-L_dup2: SPILL(); /* oldfd newfd --- ior */
-    DS1 = (UNS64)((dup2((int)DS1, (int)DS0) < 0) ? 200 : 0);
-    dsp += CELL_BYTES;
-    FILLNEXT();
-#endif /* !SYSC */
-#if !SYSC
-L_getenv: SPILL(); { /* c-addr --- addr */
-    char *v = getenv((char*)(uintptr_t)DS0);
-    DS0 = (UNS64)(uintptr_t)v;
-    FILLNEXT();
-}
-#endif /* !SYSC */
-#if !SYSC
-L_setenv: SPILL(); /* value-addr name-addr --- ior */
-    DS1 = (UNS64)((setenv((char*)(uintptr_t)DS0, (char*)(uintptr_t)DS1, 1) < 0) ? 200 : 0);
-    dsp += CELL_BYTES;
-    FILLNEXT();
-#endif /* !SYSC */
-#if !SYSC
-L_sysexit: SPILL(); /* n --- */
-     t_flush();PROFDUMP; _exit((int)DS0);
-#endif /* !SYSC */
-#if !SYSC
-L_chdir: SPILL(); /* c-addr --- ior */
-    DS0 = (UNS64)((chdir((char*)(uintptr_t)DS0) < 0) ? 200 : 0);
-    FILLNEXT();
-#endif /* !SYSC */
-#if !SYSC
-L_getcwd: SPILL(); { /* addr max-len --- len ior */
-    char *r = getcwd((char*)(uintptr_t)DS1, (size_t)DS0);
-    if (r == 0) {
-        DS1 = 0;
-        DS0 = 200;
-    } else {
-        DS1 = (UNS64)strlen(r);
-        DS0 = 0;
-    }
-    FILLNEXT();
-}
-#endif /* !SYSC */
-#if !SYSC
-L_sysargc: SPILL(); /* --- n */
-    PUSH((UNS64)(g_argc > 2 ? g_argc - 2 : 0));
-    FILLNEXT();
-#endif /* !SYSC */
-#if !SYSC
-L_sysarg: SPILL(); { /* n --- c-addr */
-    long n = (long)(INT64)DS0;
-    if (n < 0 || n + 2 >= g_argc) {
-        DS0 = 0;
-    } else {
-        DS0 = (UNS64)(uintptr_t)g_argv[n + 2];
-    }
-    FILLNEXT();
-}
-#endif /* !SYSC */
-#if !SYSC
-L_getpwhome: SPILL(); { /* c-addr --- addr | 0 */
-    /* A named user's home directory, via NSS rather than by reading
-     * /etc/passwd. That file is one NSS source among several: on a
-     * host using LDAP, SSSD, NIS or systemd-homed a real user may not
-     * appear in it at all, and "~alice" would quietly stay literal.
-     * getpwnam(3) returns whatever the system is actually configured
-     * to use. The returned string is in getpwnam's own static
-     * storage, valid until the next call - the caller copies it
-     * immediately. */
-    struct passwd *pw = getpwnam((const char *)(uintptr_t)DS0);
-    DS0 = pw ? (UNS64)(uintptr_t)pw->pw_dir : 0;
-    FILLNEXT();
-}
-#endif /* !SYSC */
-#if !SYSC
-L_getfsize: SPILL(); { /* --- n */
-    /* RLIMIT_FSIZE's soft limit in POSIX's 512-byte blocks, or -1 for
-     * unlimited. Blocks rather than bytes deliberately: POSIX specifies
-     * ulimit in 512-byte units (which is where bash differs, reporting
-     * 1024), and a byte count of a large limit does not fit a 4-byte
-     * cell on a 32-bit build. File size is the only resource POSIX's
-     * own ulimit covers, so this pair is narrow on purpose - see
-     * GOALS.md goal 3. */
-    struct rlimit rl;
-    if (getrlimit(RLIMIT_FSIZE, &rl) < 0 || rl.rlim_cur == RLIM_INFINITY) {
-        PUSH((UNS64)(INT64)-1);
-    } else {
-        PUSH((UNS64)(rl.rlim_cur / 512));
-    }
-    FILLNEXT();
-}
-#endif /* !SYSC */
-#if !SYSC
-L_setfsize: SPILL(); { /* n --- ior */
-    struct rlimit rl;
-    INT64 n = (INT64)DS0;
-    if (getrlimit(RLIMIT_FSIZE, &rl) < 0) {
-        DS0 = (UNS64)202;
-    } else {
-        /* POSIX: with neither -H nor -S, ulimit sets the soft *and*
-         * hard limit. Setting only rlim_cur left the hard limit
-         * untouched, which /proc/self/limits reports in a second
-         * column - caught by mrsh's ulimit.sh, whose last assertion
-         * greps that line. */
-        rl.rlim_cur = (n < 0) ? RLIM_INFINITY : (rlim_t)n * 512;
-        rl.rlim_max = rl.rlim_cur;
-        DS0 = (UNS64)((setrlimit(RLIMIT_FSIZE, &rl) < 0) ? 202 : 0);
-    }
-    FILLNEXT();
-}
-#endif /* !SYSC */
-#if !SYSC
-L_getpid: SPILL(); /* --- pid */
-    PUSH((UNS64)(INT64)getpid());
-    FILLNEXT();
-#endif /* !SYSC */
-#if !SYSC
-L_unsetenv: SPILL(); /* c-addr --- ior */
-    DS0 = (UNS64)((unsetenv((char*)(uintptr_t)DS0) < 0) ? 200 : 0);
-    FILLNEXT();
-
-/*
- *  ALLOCATE / FREE / RESIZE - the standard Forth-2012 memory-allocation
- *  wordset, backed by libc. This is memory OUTSIDE the image: it lives
- *  in the C heap, not in the VM's own mem[] region, so it does not
- *  consume dictionary space and is not written out by save-system.4's
- *  SAVE-SYSTEM.
- *
- *  The addresses handed back are absolute and process-local. They are
- *  therefore NOT valid across a save/reload, which is why buffer
- *  pointers are reset before an image is written - see pool.4.
- */
-#endif /* !SYSC */
 L_allocate: SPILL(); /* u --- a-addr ior */
 {
     void *p = malloc((size_t)DS0);
@@ -2781,27 +1512,8 @@ L_resize: SPILL(); /* a-addr u --- a-addr' ior */
     }
     FILLNEXT();
 }
-#if FOLD
 #define EXITNEXT() do { ip = RS; rp += CELL_BYTES; NEXT(); } while (0)
 #include "vm-fold-bodies.h"
-#endif
-#if SUPER
-#include "vm-super-bodies.h"
-#endif
-#if OPCALL
-/*  Iteration 121, the gene opcall: an operation and the call after it in one
- *  opcode (Koopman's op+CALL, results/docs-reuse.md). The operation's body,
- *  then straight into the call's code for its width - its first byte read,
- *  a compare, a direct jump - where NEXT would have gone through the table.
- *  Not counted as a dispatch by the profiler: it is not one.  */
-#if T2WIDE
-#define CALLNEXT() do { t = BYTE(ip); ip += 1; if (t >= 0xC0) goto L_t2call4; goto L_t2call2; } while (0)
-#else
-#define CALLNEXT() do { t = BYTE(ip); ip += 1; if (t >= 0xC0) goto L_t2call4; \
-                        if (t >= 0x80) goto L_t2call3; goto L_t2call2; } while (0)
-#endif
-#include "vm-opcall-bodies.h"
-#endif
 
 }
 
@@ -2833,29 +1545,12 @@ int main(int argc, char **argv) {
     load_image(argv[1]);
     g_ip = (UNS64)(uintptr_t)base;
     g_rp = STK_END;
-#if GUARD
-    install_guards(base);
-    /*  Below the return stack's guard page, not below the return stack.
-     *  TWO cells of slack, not one: with TOS caching dsp sits one cell
-     *  ABOVE the logical top, so with one cell the empty stack would
-     *  put dsp exactly on the guard and any NOS read would trap. */
-    g_dsp = STK_END - RSTACK_BYTES - STK_PAD - PAGE - 2 * CELL_BYTES
-            - 64 * CELL_BYTES - DSKEW;   /* Iteration 119: slack for a shallow underflow -
-                                    ?STACK reports it after the word, as without
-                                    the guard ("Stack error DROP"); only a
-                                    runaway one reaches the guard page */
-#else
     install_fault_trap();
-#if X_JIT
     jit_guard();
-#endif
     g_dsp = STK_END - RSTACK_BYTES - STK_PAD - CELL_BYTES - DSKEW;
-#endif
     g_rp_limit  = STK_END - RSTACK_BYTES - STK_PAD;
     g_dsp_limit = STK_END - RSTACK_BYTES - STK_PAD - DSTACK_BYTES
-#if GUARD || X_JIT
                   + PAGE
-#endif
                   ;
     CELL(g_dsp) = g_ip;
     virtual_machine();

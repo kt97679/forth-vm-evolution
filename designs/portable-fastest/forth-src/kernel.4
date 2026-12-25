@@ -566,9 +566,9 @@ VARIABLE DPL ( --- a-addr)
 \ Output a space to the terminal.
   BL EMIT ;
 
-: SPACES ( u --- )
-\ Output u spaces to the terminal.
-  BEGIN DUP WHILE SPACE 1- REPEAT DROP ;
+: SPACES ( n --- )
+\ Output n spaces to the terminal, none if n is not above 0 (the standard's; -1 SPACES never ended: Iteration 776).
+  BEGIN DUP 0> WHILE SPACE 1- REPEAT DROP ;
 
 : HERE ( --- c-addr )
 \ The address of the dictionary pointer. New space is allocated here.
@@ -743,12 +743,13 @@ VARIABLE ACC-W ( --- addr)
 \ them - the rest are characters already in place, counted at once, and
 \ ACC-BYTE takes the last as the character loop took every byte. With
 \ the buffer full, a byte at a time: only a backspace can make room. At
-\ the end of input, leave as BYE does, as KEY does.
+\ the end of input, leave as BYE does, as KEY does - but first give the
+\ last line, if it has no newline: it was dropped (Iteration 776).
   0 ACC-W !
   BEGIN
     OVER ACC-W @ +  OVER ACC-W @ -
     DUP 0= IF 2DROP KEY-BYTE 1 THEN
-    OVER SWAP READ  DUP 0= IF BYE THEN
+    OVER SWAP READ  DUP 0= IF ACC-W @ IF 2DROP 2DROP ACC-W @ EXIT THEN BYE THEN
     DUP 1- ACC-W +!  + 1- C@
     ACC-BYTE IF 2DROP ACC-W @ EXIT THEN
   0 UNTIL ;
@@ -796,19 +797,21 @@ VARIABLE #SRC ( --- addr)
 
 : REFILL ( --- f)
 \ Refill the current input source when it is exhausted. f is
-\ true if it was successfully refilled.
+\ true if it was successfully refilled. A line is 255 characters at most, as
+\ a counted string: a longer one is refused (Iteration 776 - the terminal's
+\ was cut short and a file's split in two, a word with it, nothing said).
   SOURCE-ID -1 = IF
    0 \ Not refillable for EVALUATE
   ELSE
    SOURCE-ID IF
-    SRC @ 256 SOURCE-ID READ-LINE ABORT" Error reading file"
-    SWAP #SRC ! 0 >IN !
     \ No tab is made a space: SKIP and SCAN take any control character for a
     \ space delimiter (Iteration 145).
     \ flag from READ-LINE is returned (no success at EOF)
+    SRC @ 256 SOURCE-ID READ-LINE ABORT" Error reading file"
    ELSE
-    QUERY #TIB @ #SRC ! 0 >IN ! -1 \ Always successful from terminal.
+    QUERY #TIB @ -1 \ Always successful from terminal.
    THEN
+   SWAP DUP #SRC ! 0 >IN ! 255 > ABORT" Line too long"
   THEN
 ;
 
@@ -1091,7 +1094,9 @@ VARIABLE HANDLER ( --- a-addr)
       WARM THEN ;
 : (ABORT") ( f --- )
 \ Runtime part of ABORT"
-           IF HANDLER @ IF -2 THROW THEN R> COUNT TYPE SPACE HERE COUNT TYPE CR -2 THROW
+\ The word at HERE is the one just parsed, unless code was laid over it: a
+\ count above 31 is then a character of it - nothing typed (Iteration 776).
+           IF HANDLER @ IF -2 THROW THEN R> COUNT TYPE SPACE HERE COUNT DUP 32 U< AND TYPE CR -2 THROW
            ELSE R> COUNT + ALIGNED >R THEN ;
 
 
@@ -1200,9 +1205,17 @@ VARIABLE 'LEAVE ( --- a-addr)
 \ Store current stack pointer in CSP.
    SP@ CSP ! ;
 
+: ?CTRL ( f --- ) ABORT" Incomplete control structure" ;
+
 : ?CSP ( --- )
 \ Check that stack pointer is equal to value contained in CSP.
-   SP@ CSP @ - ABORT" Incomplete control structure" ;
+   SP@ CSP @ - ?CTRL ;
+
+: ?ORIG ( a-addr --- a-addr )
+\ Refuse a branch operand outside the definition being compiled: a THEN,
+\ ELSE or REPEAT without its IF or WHILE patched whatever address lay on
+\ the stack, and the engine died (Iteration 776).
+   DUP LAST @ - HERE LAST @ - U< 0= ?CTRL ;
 
 : ?COMP ( --- )
 \ Refuse a word that lays down code outside a definition (Iteration 125,
@@ -1252,11 +1265,11 @@ VARIABLE 'LEAVE ( --- a-addr)
 
 : THEN ( x ---)
 \ End an IF THEN or IF ELSE THEN construction.
-  ?COMP HERE OVER - SWAP ! ; IMMEDIATE
+  ?COMP ?ORIG HERE OVER - SWAP ! ; IMMEDIATE
 
 : ELSE ( x1 --- x2)
 \ part of IF ELSE THEN construction.
-  ?COMP BRANCH-TOK , HERE 1 CELLS ALLOT SWAP HERE OVER - SWAP ! ; IMMEDIATE
+  ?COMP BRANCH-TOK , HERE 1 CELLS ALLOT SWAP ?ORIG HERE OVER - SWAP ! ; IMMEDIATE
 
 : WHILE  ( x1 --- x2 x1 )
 \ part of BEGIN WHILE REPEAT construction.
@@ -1267,7 +1280,7 @@ VARIABLE 'LEAVE ( --- a-addr)
 
 : REPEAT ( x1 x2 --- )
 \ part of BEGIN WHILE REPEAT construction.
-  ?COMP BRANCH-TOK , HERE - , HERE OVER - SWAP ! ; IMMEDIATE
+  ?COMP BRANCH-TOK , HERE - , ?ORIG HERE OVER - SWAP ! ; IMMEDIATE
 
 VARIABLE POCKET ( --- a-addr )
 \ Buffer for S" strings that are interpreted.
@@ -1449,7 +1462,7 @@ VARIABLE POCKET ( --- a-addr )
 
 VARIABLE INCLUDE-BUFFER ( --- a-addr)
 \ This is the buffer where the lines of included files are stored.
-508 ALLOT-T
+764 ALLOT-T
 
 VARIABLE INCLUDE-POINTER ( --- a-addr)
 \ This variable holds the address where the included line is stored.
@@ -1459,6 +1472,7 @@ VARIABLE INCLUDE-POINTER ( --- a-addr)
 \ INCLUDE and EVALUATE nest in arbitrary order.
   INCLUDE-POINTER @ >R SID @ >R SRC @ >R #SRC @ >R >IN @ >R
   #SRC @ INCLUDE-POINTER +! INCLUDE-POINTER @ SRC !
+  SRC @ INCLUDE-BUFFER - 512 U> ABORT" Includes too deep"
   SID !
   BEGIN
    REFILL

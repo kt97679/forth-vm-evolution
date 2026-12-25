@@ -30,6 +30,14 @@ for n in $NAMES; do
         [ "$(grep -c ' ok - rebuilt from source byte for byte' "$L")" -ge 2 ] || bad="$bad; selfhost: not both widths ok"
     elif grep -q "^$n " designs/TRANSLATOR-BUILT 2> /dev/null; then did="$did (translator-built: no selfhost)"
     else bad="$bad; no selfhost rules, and TRANSLATOR-BUILT does not name it"; fi
+    if [ ! -f "$D/src/jit.c" ] && command -v aarch64-linux-gnu-gcc > /dev/null && command -v qemu-aarch64 > /dev/null; then
+        # 776: "any host" had never been tried - the C did not compile on one: the C library's build for 64-bit ARM, run
+        if ( cd "$D" && rm -f forth-libc && make -s forth-libc CC='aarch64-linux-gnu-gcc -static' ) >> "$L" 2>&1; then
+            o=$(cd "$D" && printf ': SQ DUP * ; 7 SQ .\nS" /dev/null" 2 OPEN-FILE . DROP 9 ALLOCATE . FREE .\nBYE\n' | timeout 60 qemu-aarch64 ./forth-libc image.img 2>&1 | tr -d '\r' | tr '\n' ' ')
+            case $o in *"49 OK 0 0 0 OK"*) did="$did forth-libc-on-ARM64-under-qemu" ;; *) bad="$bad; forth-libc on ARM64: $(echo "$o" | cut -c1-60)" ;; esac
+        else bad="$bad; forth-libc for ARM64 does not build"; fi
+        rm -f "$D/forth-libc"
+    fi
     if grep -q '^forth-arm:' "$D/Makefile"; then
         if grep -q '^CCARM = clang' "$D/Makefile"; then
             step forth-arm forth-arm

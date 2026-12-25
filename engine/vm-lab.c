@@ -128,6 +128,35 @@ extern char **environ;
 static int g_argc;
 static char **g_argv;
 
+#if SYSC && !defined(__x86_64__) && !defined(__i386__) && !defined(__arm__)
+/*  Iteration 776: any other host (64-bit ARM, RISC-V, other Unixes), with the C library. The image's file and memory
+ *  words number their system calls as x86-64 Linux does (forth/file-sysc*.4); here each is the C library's own call,
+ *  open's flags by name - so nothing depends on the host's numbers. A call not listed: ENOSYS.  */
+static long host_call(long n, const uintptr_t *a)
+{
+    void *p = (void *)a[0], *q; int fd = (int)a[0];
+    switch (n) {
+    case 0:  return (long)read(fd, (void *)a[1], (size_t)a[2]);
+    case 1:  return (long)write(fd, (const void *)a[1], (size_t)a[2]);
+    case 2:  return open((const char *)p, (int)(a[1] & 3) | (a[1] & 64 ? O_CREAT : 0) | (a[1] & 512 ? O_TRUNC : 0)
+                                          | (a[1] & 1024 ? O_APPEND : 0), (int)a[2]);
+    case 3:  return close(fd);
+    case 8:  return (long)lseek(fd, (off_t)a[1], (int)a[2]);
+    case 9:  q = mmap(NULL, (size_t)a[1], PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+             return q == MAP_FAILED ? -1 : (long)(uintptr_t)q;
+    case 11: return munmap(p, (size_t)a[1]);
+    case 25: q = mmap(NULL, (size_t)a[2], PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);   /* mremap: moved */
+             if (q == MAP_FAILED) return -1;
+             memcpy(q, p, (size_t)(a[1] < a[2] ? a[1] : a[2])); munmap(p, (size_t)a[1]); return (long)(uintptr_t)q;
+    case 60: case 231: _exit(fd);
+    case 87: return unlink((const char *)p);
+    }
+    errno = ENOSYS; return -1;
+}
+#define HOSTCALL(n, a) host_call((n), (const uintptr_t *)(a))
+#else
+#define HOSTCALL(n, a) SYSCALL6((n), (a)[0], (a)[1], (a)[2], (a)[3], (a)[4], (a)[5])
+#endif
 #define FOLDBASE 128
 #ifndef ESCAPE
 /*  ESCAPE: the 32 OS/libc primitives move behind ESC + a selector,
@@ -1594,9 +1623,6 @@ static void virtual_machine(void) {
     const UNS64 cbase = (UNS64)(uintptr_t)base - (256u << SCALE);
 #endif
 #if SYSC
-#if !defined(__x86_64__) && !defined(__i386__) && !defined(__arm__)
-#error "the gene sysc: the image's system-call numbers are x86-64 Linux's (i386's and 32-bit ARM's mapped)"
-#endif
 #define SYSF DSP(L_syscall)
 #define SYSX(l) DSP(L_nosys)
 #else
@@ -2623,7 +2649,7 @@ L_syscall: {
         } else if ((num = sysc_i386(num)) < 0) r = -38;        /* sysc_done for a handler. ENOSYS */
         else
 #endif
-        r = SYSCALL6(num, a[0], a[1], a[2], a[3], a[4], a[5]);
+        r = HOSTCALL(num, a);
         if (r == -1) r = -(long)errno;
     }
     DS1 = (UNS64)(INT64)r;

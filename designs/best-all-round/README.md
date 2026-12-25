@@ -16,14 +16,15 @@ nothing outside it is read. GPLv2 only (LICENCE.md; the text: COPYING).
 ## Check it
 
 - `make test` - each engine built here runs its image: a definition, THROW and CATCH across interpreter levels, 30,000
-  uncaught ABORTs.
+  uncaught ABORTs, and what a program can get wrong - a last line without its newline, a line over 255 characters, a
+  THEN without its IF, a file that includes itself: refused with a message, the session going on.
 - `make selfhost` (`make selfhost32`) - self-hosting: the engine runs the image, which compiles a new image from
   source - forth-src/ (the kernel, the overlays the genes name, the CV8 cross compiler cross-cv8.4) and the design's
   genes as Forth (genes.4, genes32.4); the new image must be image.img (image32.img) byte for byte.
 
 ## Files
 
-- src/, src32/ - the engine's C, at 8- and 4-byte cells.
+- src/, src32/ - the engine's C, at 8- and 4-byte cells (vm-jit-ops.h, the JIT's map of the image, differs).
 - image.img, image32.img - the images; forth-src/, genes.4, genes32.4 - their source.
 - record.json - the design's genome and forth-vm-evolution's record of it (its measurements).
 - selfhost.sh, test.sh, elf_tight.py - the checks above; LICENCE.md, COPYING.

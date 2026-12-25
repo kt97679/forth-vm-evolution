@@ -22,17 +22,19 @@ for n in NAMES:
          '- `make forth32` - 4-byte cells (32-bit support: gcc-multilib); `./forth32 image32.img`.']
     jit = os.path.exists(os.path.join(d, 'src', 'jit.c'))
     if has('forth-libc'):
-        L.append('- `make forth-libc` - the same design with the C library%s; `./forth-libc image.img`.'
-                 % (' (x86 Linux still: its JIT writes x86 code)' if jit else ', for any host with a C compiler'))
+        L.append('- `make forth-libc` - the same design with the C library%s.'
+                 % (' (x86 Linux still: its JIT writes x86 code); `./forth-libc image.img`' if jit else ': another CPU, little-endian, 8-byte'
+                    ' cells (64-bit ARM and RISC-V Linux checked: `make forth-libc CC=cc`); `./forth-libc image.img`'))
     if has('forth-arm'):
         ccarm = re.search(r'^CCARM = (.*)$', mk, re.M).group(1)
-        L.append('- `make forth-arm` - 4-byte cells, 32-bit ARM Linux (ARMv7, hard float), no C library (srcarm/); `./forth-arm image32.img`.')
+        L.append('- `make forth-arm` - 4-byte cells, 32-bit ARM Linux (ARMv7, hard float), no C library; `./forth-arm image32.img`.')
         L.append('  ' + ('Cross-built from any host by clang and lld (`%s`).' % ccarm if ccarm.startswith('clang')
                          else 'Built on the ARM machine by its own compiler (`CCARM = %s`; another: `make forth-arm CCARM=...`).' % ccarm))
     L += ['- `make tight` - `./forth` exactly as measured: the loaded bytes, no section headers (python3).', '',
           '## Check it', '',
           '- `make test` - each engine built here runs its image: a definition, THROW and CATCH across interpreter levels,',
-          '  30,000 uncaught ABORTs.']
+          '  30,000 uncaught ABORTs, and what a program can get wrong - a last line without its newline, a line over 255'
+          ' characters, a THEN without its IF, a file that includes itself: refused with a message, the session going on.']
     if has('selfhost'):
         L += ['- `make selfhost` (`make selfhost32`) - self-hosting: the engine runs the image, which compiles a new image',
               '  from source - forth-src/ (the kernel, the overlays the genes name, the CV8 cross compiler cross-cv8.4) and the',
@@ -47,7 +49,9 @@ for n in NAMES:
               '  forth-src/ and genes.4 are their source all the same; the image the cross compiler makes from them is not',
               '  byte for byte the shipped one, so there is no `make selfhost` here (selfhost.sh would FAIL).']
     L += ['', '## Files', '',
-          '- src/, src32/%s - the engine\'s C, at 8- and 4-byte cells%s.' % (', srcarm/' if has('forth-arm') else '', ' and on ARM' if has('forth-arm') else ''),
+          ('- src/, src32/ - the engine\'s C, at 8- and 4-byte cells (vm-jit-ops.h, the JIT\'s map of the image, differs).' if os.path.isdir(os.path.join(d, 'src32'))
+           else '- src/ - the engine\'s C, the same for every build: vm.c, a runtime for each host built without the C library (rt-linux-*.c),'
+                ' the opcode tables.'),
           '- image.img, image32.img - the images; forth-src/, genes.4, genes32.4 - their source.',
           '- record.json - the design\'s genome and forth-vm-evolution\'s record of it (its measurements).',
           '- selfhost.sh, test.sh, elf_tight.py - the checks above; LICENCE.md, COPYING.', '',

@@ -8,23 +8,7 @@
 \ line read - factored out here as TABS>BL, a format-10 opcode with SCAN,
 \ SKIP and FILL. Since Iterations 145 and 148 no tab is made a space: SKIP
 \ and SCAN take any control character for a space delimiter, and TABS>BL
-\ is gone (lab/evolve).
-
-
-: REFILL8 ( --- f)
-\ The kernel's REFILL.
-  SOURCE-ID -1 = IF
-   0 \ Not refillable for EVALUATE
-  ELSE
-   SOURCE-ID IF
-    SRC @ 256 SOURCE-ID READ-LINE ABORT" Error reading file"
-    SWAP #SRC ! 0 >IN !
-    \ No tab is made a space (Iterations 145, 148): SKIP and SCAN take control
-    \ characters for a space delimiter.
-   ELSE
-    QUERY #TIB @ #SRC ! 0 >IN ! -1 \ Always successful from terminal.
-   THEN
-  THEN ;
+\ is gone (lab/evolve). REFILL8, by then the kernel's REFILL again, went at Iteration 776.
 
 \ After the tab loop (Iteration 54, attributed again): PARSE's own stack work
 \ 9-14% of kernel, parse and corpus; ?STACK's check, run after every word

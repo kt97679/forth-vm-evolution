@@ -47,8 +47,6 @@
 #ifndef RT_PORTABLE_ONLY   /* Iteration 140: rt-linux-i386.c includes the portable part below */
 char **environ;
 #if defined(__clang__)     /* Iteration 709: the system-call stubs below - clang's engines only */
-#define RT_STUBS 1
-__attribute__((used)) int rt_errno;   /* the stubs write it by name - not static */
 #else
 #define RT_STUBS 0
 static int rt_errno;
@@ -73,31 +71,6 @@ static long ok(long r)       /* the kernel's -errno to the library's -1 */
     return r;
 }
 #define S(n, a, b, c) ok(sc((n), (long)(a), (long)(b), (long)(c), 0, 0, 0))
-#if RT_STUBS
-/* Iteration 709 (the sweep, results/drafts/sweep-709.md): the calls whose C arguments are the kernel's own - rdi, rsi,
- * rdx, the fourth from rcx to r10 - as dietlibc's unified syscall: each only puts its number in rax and jumps to one stub
- * that calls and turns -errno into -1 and errno. Each in a section of its own, so --gc-sections keeps only those called.
- * Was: every wrapper inlined sc() and ok() - 34-48 bytes each, about 300 of the smallest engine's. Not here, kept in C:
- * those the kernel reads more arguments of than C passes, or whose result differs (isatty, waitpid, getcwd, abort).
- * Clang's engines only: GCC's are all LTO builds but four, and its LTO inlines the C wrappers into their callers - an
- * inline syscall clobbers rcx and r11, a call every caller-saved register - so the stubs grew its large -O2 engines by
- * 64-192 bytes (rt_main, t_write, virtual_machine). GCC keeps the C wrappers (#if !RT_STUBS below): its engines unchanged. */
-__asm__("  .section .text.rt_sys4,\"ax\",@progbits\n  .globl rt_sys4\n  .globl rt_sys0\n  .type rt_sys4,@function\n"
-        "rt_sys4: mov %rcx, %r10\n"
-        "rt_sys0: syscall\n  cmp $-4095, %rax\n  jae 1f\n  ret\n"
-        "1: neg %eax\n  mov %eax, rt_errno(%rip)\n  or $-1, %rax\n  ret\n  .size rt_sys4, .-rt_sys4\n"
-        "  .section .text.rt_syscall6,\"ax\",@progbits\n  .globl rt_syscall6\n  .type rt_syscall6,@function\n"
-        "rt_syscall6: mov %rdi, %rax\n  mov %rsi, %rdi\n  mov %rdx, %rsi\n  mov %rcx, %rdx\n  mov %r8, %r10\n"
-        "  mov %r9, %r8\n  mov 8(%rsp), %r9\n  jmp rt_sys0\n  .size rt_syscall6, .-rt_syscall6\n");
-#define RT_SYS(name, nr) __asm__("  .section .text." #name ",\"ax\",@progbits\n  .globl " #name "\n  .type " #name \
-    ",@function\n" #name ": " "push $" #nr "\n  pop %rax\n  jmp rt_sys4\n  .size " #name ", .-" #name "\n")
-#define RT_SYSW(name, nr) __asm__("  .section .text." #name ",\"ax\",@progbits\n  .globl " #name "\n  .type " #name \
-    ",@function\n" #name ": mov $" #nr ", %eax\n  jmp rt_sys4\n  .size " #name ", .-" #name "\n")
-RT_SYS(read, 0); RT_SYS(write, 1); RT_SYS(rt_open, 2); RT_SYS(close, 3); RT_SYS(lseek, 8); RT_SYS(mmap, 9);
-RT_SYS(mprotect, 10); RT_SYS(munmap, 11); RT_SYS(pipe, 22); RT_SYS(dup2, 33); RT_SYS(getpid, 39); RT_SYS(fork, 57);
-RT_SYS(execve, 59); RT_SYS(chdir, 80); RT_SYS(unlink, 87); RT_SYS(getrlimit, 97); RT_SYS(getrusage, 98);
-RT_SYSW(setrlimit, 160); RT_SYSW(_exit, 231);
-#endif
 
 #if !RT_STUBS
 ssize_t read(int fd, void *b, size_t n)        { return S(0, fd, b, n); }
@@ -202,7 +175,6 @@ int sigaction(int sig, const struct sigaction *restrict act, struct sigaction *r
  * signal without SA_RESTORER, though the handler (vm-lab.c's fault_trap)
  * never returns. */
 #if X_JIT   /* Iteration 743: a JIT design's handler on its own stack (vm-lab.c's jit_guard: native recursion leaves none) */
-#define RT_FAULT_FLAGS 0x0C000000UL   /* SA_RESTORER, SA_ONSTACK */
 #else
 #define RT_FAULT_FLAGS 0x04000000UL   /* SA_RESTORER */
 #endif
@@ -325,7 +297,6 @@ void *realloc(void *p, size_t n)
  * which is what the C library does too. */
 static char **own; static size_t own_n, own_cap;
 static int name_ok(const char *n) { if (!n || !*n) return 0; for (; *n; n++) if (*n == '=') return 0; return 1; }
-#if !SYSC
 static int take_env(void)
 {
     if (own) return 0;
@@ -337,8 +308,6 @@ static int take_env(void)
     own[n] = NULL; own_n = n; environ = own;
     return 0;
 }
-#endif
-#if !SYSC || PROFILE
 char *getenv(const char *n)
 {
     size_t l = strlen(n);
@@ -346,8 +315,6 @@ char *getenv(const char *n)
         if (same(*e, n, l) && (*e)[l] == '=') return *e + l + 1;
     return NULL;
 }
-#endif
-#if !SYSC
 int setenv(const char *n, const char *v, int overwrite)
 {
     if (!name_ok(n)) { rt_errno = EINVAL; return -1; }
@@ -367,8 +334,6 @@ int setenv(const char *n, const char *v, int overwrite)
     own[own_n++] = s; own[own_n] = NULL;
     return 0;
 }
-#endif
-#if !SYSC
 int unsetenv(const char *n)
 {
     if (!name_ok(n)) { rt_errno = EINVAL; return -1; }
@@ -379,10 +344,8 @@ int unsetenv(const char *n)
     own_n = j; own[j] = NULL;
     return 0;
 }
-#endif
 
 /* ---- the one user-database lookup: /etc/passwd only (see WHAT IS GIVEN UP) - */
-#if !SYSC
 struct passwd *getpwnam(const char *name)
 {
     static struct passwd pw;
@@ -413,7 +376,6 @@ struct passwd *getpwnam(const char *name)
     }
     return NULL;
 }
-#endif
 
 /* ---- snprintf: what SPN's diagnostics use, and a little more -------------- */
 static void put(char **o, char *end, char c) { if (*o < end) **o = c; (*o)++; }
@@ -461,7 +423,6 @@ int vsnprintf(char *restrict buf, size_t size, const char *restrict f, va_list a
     if (size) *(o < end ? o : end) = 0;
     return (int)(o - buf);
 }
-#if !SYSC
 int execvp(const char *f, char *const a[])     /* a path as given; a name along PATH */
 {
     const char *p = getenv("PATH"), *s; char buf[4096];
@@ -478,7 +439,6 @@ int execvp(const char *f, char *const a[])     /* a path as given; a name along 
         p += n + 1;
     }
 }
-#endif
 
 int snprintf(char *restrict buf, size_t size, const char *restrict f, ...)
 {

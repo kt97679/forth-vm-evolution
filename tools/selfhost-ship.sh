@@ -25,6 +25,7 @@ for n in $NAMES; do                                         # 774: each design i
     for f in kernel.4 extend.4 cross-cv8.4 $(grep -h '^S" .*" G+$' "$DS/$n/genes.4" "$DS/$n/genes32.4" | grep -o '[A-Za-z0-9_-]*\.4' | sort -u); do
         cp "forth/$f" "$S/" || die "no forth/$f"; done
     cp tools/design-selfhost.sh "$DS/$n/selfhost.sh" || die "no tools/design-selfhost.sh"
+    cp tools/design-test.sh "$DS/$n/test.sh" || die "no tools/design-test.sh"            # 776: and its test
 done
 [ -d "$DS/forth" ] && rm -f "$DS/forth"/*.4 && rmdir "$DS/forth"   # 773's shared copies, gone
 rm -f "$DS/selfhost.sh"
@@ -62,6 +63,7 @@ keep() {    # NAME REASON: the converter's images stay
 for n in $NAMES; do
     M=$DS/$n/Makefile; [ -f "$M" ] || die "no $M"
     f=$(forced "$n"); if [ -n "$f" ]; then keep "$n" "$f"; continue; fi     # 721: by the gate's speed half
+    S32=src32; [ -d "$DS/$n/src32" ] || S32=src            # 776: one source directory where the widths' are the same (trim-source.py)
     BK=$(mktemp -d) || die "mktemp"
     cp -p "$DS/$n/image.img" "$DS/$n/image32.img" "$BK/" && for s in src src32; do
         [ -f "$DS/$n/$s/vm-jit-ops.h" ] && { mkdir -p "$BK/$s"; cp -p "$DS/$n/$s/vm-jit-ops.h" "$BK/$s/"; }; done
@@ -82,11 +84,12 @@ for n in $NAMES; do
         '# `make selfhost` (`selfhost32`): the image rebuilt from its source - forth-src/ and genes.4 (genes32.4) - must be' \
         '# image.img (image32.img) byte for byte; written by tools/selfhost-ship.sh.' \
         'selfhost: forth' "${TAB}sh selfhost.sh forth image.img genes.4 src" '' \
-        'selfhost32: forth32' "${TAB}sh selfhost.sh forth32 image32.img genes32.4 src32" '' '.PHONY: selfhost selfhost32' >> "$M"
+        'selfhost32: forth32' "${TAB}sh selfhost.sh forth32 image32.img genes32.4 $S32" '' '.PHONY: selfhost selfhost32' >> "$M"
     make -s -C "$DS/$n" selfhost selfhost32 || die "$n: make selfhost failed after shipping"
     SHIPPED=$((SHIPPED + 1))
 done
 grep -q -v '^#' "$TB" 2> /dev/null || rm -f "$TB"      # none named: no file
+for n in $NAMES; do python3 -B tools/trim-source.py "$DS/$n" || die "tools/trim-source.py $n"; done    # 776: the C cut to what each compiles
 python3 tools/design-readme.py "$DS" $NAMES > /dev/null || die "tools/design-readme.py"   # 774: each its README.md, last
 echo "selfhost-ship: $SHIPPED design(s) shipped self-built in $DS${KEPT:+; translator-built (TRANSLATOR-BUILT):$KEPT}"
 

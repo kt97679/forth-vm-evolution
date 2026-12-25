@@ -84,9 +84,7 @@ int rt_open(const char *p, int flags, int mode) { return (int)S(5, p, flags, mod
 int open(const char *p, int flags, ...)
 {
     int mode = 0;
-#ifndef O_TMPFILE
 #define O_TMPFILE (020000000 | O_DIRECTORY)
-#endif
     if ((flags & O_CREAT) || (flags & O_TMPFILE) == O_TMPFILE) {
         va_list ap; va_start(ap, flags); mode = va_arg(ap, int); va_end(ap);
     }
@@ -117,11 +115,7 @@ struct k_sigaction { void *handler; unsigned long flags; void *restorer; unsigne
 int sigemptyset(sigset_t *s) { unsigned char *p = (unsigned char *)s; for (size_t i = 0; i < sizeof *s; i++) p[i] = 0; return 0; }
 /* Iteration 252: the fault handler's installation in the fewest bytes (see
  * rt-linux-x86_64.c); i386's rt_sigaction is 174. */
-#if X_JIT   /* Iteration 743: a JIT design's handler on its own stack (vm-lab.c's jit_guard: native recursion leaves none) */
 #define RT_FAULT_FLAGS 0x0C000000UL   /* SA_RESTORER, SA_ONSTACK */
-#else
-#define RT_FAULT_FLAGS 0x04000000UL   /* SA_RESTORER */
-#endif
 void rt_fault(void (*h)(int)) {
     struct k_sigaction k = { (void *)h, RT_FAULT_FLAGS, (void *)rt_restorer, { 0, 0 } };
     sc(174, 11, (long)&k, 0, 8, 0, 0);

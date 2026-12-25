@@ -9,23 +9,26 @@ nothing outside it is read. GPLv2 only (LICENCE.md; the text: COPYING).
 - `make` - `./forth`, 8-byte cells, x86-64 Linux, no C library (its own runtime: src/rt-linux-*.c); needs clang. Run:
   `./forth image.img` - type Forth; names are upper case; `BYE` leaves.
 - `make forth32` - 4-byte cells (32-bit support: gcc-multilib); `./forth32 image32.img`.
-- `make forth-libc` - the same design with the C library, for any host with a C compiler; `./forth-libc image.img`.
-- `make forth-arm` - 4-byte cells, 32-bit ARM Linux (ARMv7, hard float), no C library (srcarm/); `./forth-arm
-  image32.img`. Cross-built from any host by clang and lld (`clang --target=arm-linux-gnueabihf -march=armv7-a
-  -mfloat-abi=hard -fuse-ld=lld`).
+- `make forth-libc` - the same design with the C library: another CPU, little-endian, 8-byte cells (64-bit ARM and
+  RISC-V Linux checked: `make forth-libc CC=cc`); `./forth-libc image.img`.
+- `make forth-arm` - 4-byte cells, 32-bit ARM Linux (ARMv7, hard float), no C library; `./forth-arm image32.img`.
+  Cross-built from any host by clang and lld (`clang --target=arm-linux-gnueabihf -march=armv7-a -mfloat-abi=hard
+  -fuse-ld=lld`).
 - `make tight` - `./forth` exactly as measured: the loaded bytes, no section headers (python3).
 
 ## Check it
 
 - `make test` - each engine built here runs its image: a definition, THROW and CATCH across interpreter levels, 30,000
-  uncaught ABORTs.
+  uncaught ABORTs, and what a program can get wrong - a last line without its newline, a line over 255 characters, a
+  THEN without its IF, a file that includes itself: refused with a message, the session going on.
 - `make selfhost` (`make selfhost32`) - self-hosting: the engine runs the image, which compiles a new image from
   source - forth-src/ (the kernel, the overlays the genes name, the CV8 cross compiler cross-cv8.4) and the design's
   genes as Forth (genes.4, genes32.4); the new image must be image.img (image32.img) byte for byte.
 
 ## Files
 
-- src/, src32/, srcarm/ - the engine's C, at 8- and 4-byte cells and on ARM.
+- src/ - the engine's C, the same for every build: vm.c, a runtime for each host built without the C library
+  (rt-linux-*.c), the opcode tables.
 - image.img, image32.img - the images; forth-src/, genes.4, genes32.4 - their source.
 - record.json - the design's genome and forth-vm-evolution's record of it (its measurements).
 - selfhost.sh, test.sh, elf_tight.py - the checks above; LICENCE.md, COPYING.

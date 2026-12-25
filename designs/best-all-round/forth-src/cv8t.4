@@ -187,7 +187,7 @@ ALIGN
 \ Patch the operand at a-addr so its branch lands on HERE. Clears
 \ LAST-OP: something now branches HERE, so the op before it must not
 \ be folded away.
-  0 LAST-OP ! DUP HERE SWAP - SWAP !W ;
+  ?ORIG 0 LAST-OP ! DUP HERE SWAP - SWAP !W ;
 
 : <RESOLVE ( a-addr --- )
 \ Emit a branch operand jumping back to a-addr.
@@ -254,7 +254,7 @@ ALIGN
 : (S")8 ( --- c-addr u )  R> COUNT 2DUP + >R ;
 : (.")8 ( --- )  R> COUNT 2DUP TYPE + >R ;
 : (ABORT")8 ( f --- )
-  IF HANDLER @ IF -2 THROW THEN R> COUNT TYPE SPACE HERE COUNT TYPE CR -2 THROW
+  IF HANDLER @ IF -2 THROW THEN R> COUNT TYPE SPACE HERE COUNT DUP 32 U< AND TYPE CR -2 THROW
   ELSE R> COUNT + >R THEN ;
 : STRING,8 ( c-addr u --- )  DUP C, HERE OVER ALLOT SWAP MOVE ;
 

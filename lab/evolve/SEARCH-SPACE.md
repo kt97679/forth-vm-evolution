@@ -65,10 +65,10 @@ Every missing value decided (11 excluded, 10 candidate, 3 stranger, 4 deferred, 
 | headers apart from code | candidate | separated heads, known in Forths - denser code |
 | number of hash threads | candidate | kernel-level; FIND's speed is most of parse and corpus |
 | profile-guided optimisation | excluded | measured at Iteration 7 (GENES.md): 0.903 only when trained on the measured workloads themselves; trained on a separate program, 0.980 - what its flags give with no profile. Three of those flags became genes |
-| -march=native | candidate | cheap; designs tuned to the machine they are measured on |
+| -march=native | excluded | Iteration 776: within the noise on five designs, x86-64 - not worth a build for one machine |
 | LTO | excluded | one translation unit - nothing across units to optimise |
 | global register variables | candidate | gforth pins ip, sp and the top of stack this way |
-| no PIE | candidate | cheap: absolute addresses in the dispatch tables |
+| no PIE | candidate | cheap: absolute addresses in the dispatch tables; Iteration 776: 0 to -96 bytes and up to -1.8 % of instructions on the -Os and -O2 designs, larger on the -O3 ones - timed by flags-speed.py |
 | no stack protector | candidate | cheap, likely no effect: the handlers keep no arrays on the stack |
 | hot colon words made primitives | candidate | format-10 and tiny words cover part of it; the general form is open |
 | rare primitives moved to Forth | excluded | until the size measure counts the engine, it could only grow the image |
