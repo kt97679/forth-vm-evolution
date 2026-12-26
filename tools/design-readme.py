@@ -20,6 +20,9 @@ for n in NAMES:
          '- `make` - `./forth`, 8-byte cells, x86-64 Linux, no C library (its own runtime: src/rt-linux-*.c); needs %s.' % cc,
          '  Run: `./forth image.img` - type Forth; names are upper case; `BYE` leaves.',
          '- `make forth32` - 4-byte cells (32-bit support: gcc-multilib); `./forth32 image32.img`.']
+    fl = re.search(r'^# FLAGS: (.*) \(measured; .*\nFLAGS = (.*)$', mk, re.M)     # 778: tools/design-flags.py's
+    if fl: L += ['- Both are built with `%s` - %s; found after the search, and timed on the project\'s machine.' % (fl.group(2), fl.group(1)),
+                 '  Without: `make FLAGS=`.']
     jit = os.path.exists(os.path.join(d, 'src', 'jit.c'))
     if has('forth-libc'):
         L.append('- `make forth-libc` - the same design with the C library%s.'

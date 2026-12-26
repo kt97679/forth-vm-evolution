@@ -89,6 +89,7 @@ for n in $NAMES; do
     SHIPPED=$((SHIPPED + 1))
 done
 grep -q -v '^#' "$TB" 2> /dev/null || rm -f "$TB"      # none named: no file
+for n in $NAMES; do python3 -B tools/design-flags.py "$DS" "$n" || die "tools/design-flags.py $n"; done    # 778: before trim-source.py, which compiles by the Makefile
 for n in $NAMES; do python3 -B tools/trim-source.py "$DS/$n" || die "tools/trim-source.py $n"; done    # 776: the C cut to what each compiles
 python3 tools/design-readme.py "$DS" $NAMES > /dev/null || die "tools/design-readme.py"   # 774: each its README.md, last
 echo "selfhost-ship: $SHIPPED design(s) shipped self-built in $DS${KEPT:+; translator-built (TRANSLATOR-BUILT):$KEPT}"

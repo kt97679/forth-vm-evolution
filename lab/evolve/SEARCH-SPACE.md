@@ -39,7 +39,7 @@ the included ones checked to be among them.
 | native code | 3 | 1 | SPN stencils; an optimising compiler |
 | **all 11 axes** | **66** | **35** | **31 missing** |
 
-Every missing value decided (11 excluded, 10 candidate, 3 stranger, 4 deferred, 3 built, 0 planned; checked against the register of rejected and deferred approaches in GOALS.md):
+Every missing value decided (10 excluded, 9 candidate, 3 stranger, 4 deferred, 5 built, 0 planned; checked against the register of rejected and deferred approaches in GOALS.md):
 
 | missing value | decided | why |
 |---|---|---|
@@ -66,9 +66,9 @@ Every missing value decided (11 excluded, 10 candidate, 3 stranger, 4 deferred, 
 | number of hash threads | candidate | kernel-level; FIND's speed is most of parse and corpus |
 | profile-guided optimisation | excluded | measured at Iteration 7 (GENES.md): 0.903 only when trained on the measured workloads themselves; trained on a separate program, 0.980 - what its flags give with no profile. Three of those flags became genes |
 | -march=native | excluded | Iteration 776: within the noise on five designs, x86-64 - not worth a build for one machine |
-| LTO | excluded | one translation unit - nothing across units to optimise |
+| LTO | built | excluded at Iteration 4 ("one translation unit"); the gene `lto` at 260, GCC's alone, and `clto`, clang's, at 778: 0.884 of smallest's time at 8-byte cells - what counts is not the units but that the link knows the engine's address |
 | global register variables | candidate | gforth pins ip, sp and the top of stack this way |
-| no PIE | candidate | cheap: absolute addresses in the dispatch tables; Iteration 776: 0 to -96 bytes and up to -1.8 % of instructions on the -Os and -O2 designs, larger on the -O3 ones - timed by flags-speed.py |
+| no PIE | built | cheap: absolute addresses in the dispatch tables; Iteration 776: 0 to -96 bytes and up to -1.8 % of instructions on the -Os and -O2 designs, larger on the -O3 ones; Iteration 778 the gene `nopie` |
 | no stack protector | candidate | cheap, likely no effect: the handlers keep no arrays on the stack |
 | hot colon words made primitives | candidate | format-10 and tiny words cover part of it; the general form is open |
 | rare primitives moved to Forth | excluded | until the size measure counts the engine, it could only grow the image |

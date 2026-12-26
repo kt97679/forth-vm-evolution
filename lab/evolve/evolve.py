@@ -249,12 +249,23 @@ if HAVE_CLANG: EXPRESSED['cv8'] += ['compiler']
 GCC_ONLY = ('nogcse', 'nocrossjump', 'align1', 'noreorder', 'peel', 'ipaclone', 'tracer', 'noinls', 'gotodup', 'jitos', 'regpin', 'lto', 'alignhot')
 JITKV = (0, 2, 3)                 # Iteration 259: the stack cache's size, cells - 0 off
 gene('jitk', values=JITKV, needs=lambda g, e: jit_on(g) and e['jitk'])   # Iteration 259: on the JIT; 0 is off
+# Iteration 778 (results/evolution-review-778.md): how a design is compiled, the part no gene reached. clang builds
+# three of four front designs, and beside its level it had two genes (nocet, alignfn) - GCC_ONLY takes the rest, lto
+# with them - while flags outside the genome moved smallest 12 % (flags-speed.py, the laptop, 2026-12-25).
+_clang = lambda g, e: bool(e.get('compiler'))
+gene('clto', needs=_clang)                                                     # clang's -flto: the gene lto is GCC's, its record keeps it so
+gene('nopie', needs=lambda g, e: not e.get('clto') and not e.get('lto'))       # -fno-pie at 8-byte cells (4-byte builds have it, 363): the compilers' default is a position-independent engine, linked at a fixed address all the same; LTO's link knows
+gene('nounroll', needs=lambda g, e: _clang(g, e) and e['opt'] != 'Os')         # clang's loop unrolling and vectorizing off
+gene('copt', needs=lambda g, e: _clang(g, e) and e['opt'] != 'O3')             # clang's other levels: -Os, where the genome's Os is its -Oz; -O1 for O2
+gene('noguess', needs=lambda g, e: not _clang(g, e))                           # GCC's -fno-guess-branch-probability: its guesses move the handlers
+NEWCC = ('clto', 'nopie', 'nounroll', 'copt', 'noguess')
 EXPRESSED['cv8'] += ['threads']   # Iteration 204: the dictionary in 16, 32, 64 or 128 chains (results/loop-audit.md)
 EXPRESSED['cv8'] += ['fsys']   # Iteration 202: file words and RESIZE in Forth, their handlers out
 EXPRESSED['cv8'] += ['regpin']   # Iteration 197: the VM registers pinned, 0-3 (results/forth-implementations-survey.md)
 EXPRESSED['cv8'] += ['dskew']   # Iteration 183 (the owner: the stacks' place): the data stack 2 KB lower - its top cells off the return stack's page offsets   # sysc retired with Iteration 147: every engine is SYSC   # the after-seed-39 batch: the dormant genes switched on
 BLOCKS = [('sharedcall', 'd256'), ('scale', 'bytehdr', 'doesfar'), ('varcall', 'varslot'),
           ('spec',), ('folds',), ('tos', 'guard'), tuple(CC0), ('skippad', 'fold'), ('supers',), ('folds', 'supers'), ('ops10',), ('ops10', 'supers'), ('escape', 'ops10', 'supers'), ('tail',), ('tail', 'tos'), ('msc',), ('msc', 'tail'), ('hotcalls',), ('rtimm',), ('rtfuse', 'rtimm'), ('lean',), ('rtloop',), ('rtloopall',), ('rtloop', 'rtloopall', 'rtiplus', 'swapi'), ('bss', 'thinhdr'), ('kfast', 'tfind', 'kinput', 'klookup'), ('tag2', 't2hot', 't2wide'), ('hotinl',), ('opbody',), ('rtempty',), ('jitx',), ('alignfn',), ('noinls',), ('fbuf',), ('kstack',), ('abortif',), ('opcall',)]
+BLOCKS.append(('compiler', 'opt', 'nocet', 'alignfn') + NEWCC)   # Iteration 778: a whole way of compiling, borrowed as one
 # Superinstruction candidates: primitive pairs ranked by how often the CV8
 # interpreter (s6, -DPROFILE=1, VMPROF) dispatched them over kernel, fib,
 # parse and corpus, control flow, literals, EXIT and system calls excluded.
@@ -946,8 +957,11 @@ def ccflags(g):
     # noinls, gotodup and alignhot on the families that do not express them.
     e = express(g)
     if e.get('compiler'):                   # Iteration 262: clang - its -Oz for -Os, and only the flags it knows
-        return ['-Oz' if g['opt'] == 'Os' else '-' + g['opt']] + [w for k, f in CFLAGS.items() if e.get(k) and k not in GCC_ONLY for w in f.split()] + _thumb(e) + _EXTRA_CFLAGS
+        lvl = {'Os': '-Os', 'O2': '-O1'}[g['opt']] if e.get('copt') else '-Oz' if g['opt'] == 'Os' else '-' + g['opt']   # copt: 778
+        return ([lvl] + [w for k, f in CFLAGS.items() if e.get(k) and k not in GCC_ONLY for w in f.split()] + (['-fno-pie'] if e.get('nopie') else [])
+                + (['-fno-unroll-loops', '-fno-tree-vectorize', '-fno-tree-slp-vectorize'] if e.get('nounroll') else []) + _thumb(e) + _EXTRA_CFLAGS)
     f = ['-' + g['opt']] + [w for k, f in CFLAGS.items() if e.get(k) for w in f.split()]   # a flag gene a genome lacks is off
+    f += ['-fno-pie'] * bool(e.get('nopie')) + ['-fno-guess-branch-probability'] * bool(e.get('noguess'))   # 778
     if e.get('gotodup'): f += ['--param', 'max-goto-duplication-insns=%d' % GOTODUPV[e['gotodup']]]   # Iteration 260
     # Iteration 407 (open item 0d): not on 32-bit ARM - there GCC places the engine's literal pools without the padding
     # these alignments add, and a load lands past its 4 KB reach: the assembler's 'bad immediate value for offset', all
@@ -1190,7 +1204,7 @@ def _build(g, d):
         if jit_on(g) and express(g).get('jitk') and not w32():   # Iteration 259: the stack cache's stencils, beside vm.c (461: x86-64's registers)
             if sh(['python3', os.path.join(ROOT, 'tools', 'gen-jitk.py'), str(express(g)['jitk']), os.path.dirname(src)]).returncode:
                 raise RuntimeError('died: stack-cache generation')
-        lto = ['-flto'] if express(g).get('lto') else []    # Iteration 260: the engine and its runtime as one
+        lto = ['-flto'] if express(g).get('lto') or express(g).get('clto') else []    # Iteration 260: the engine and its runtime as one
         if lto and jit:                                      # the stencils outside it: the JIT reads their code as compiled
             objs = []
             for c in ('spn-stencils.c', 'spn-markers.c'):
@@ -1761,6 +1775,8 @@ MEM_TOL = float(os.environ.get('EVOLVE_MEM_TOL', 8))
 # generation's ranking (fronts, rank); first_front - the reports' and the
 # carry's, over whole databases - stays exact (compare-fronts measures again).
 SPEED_TOL = float(os.environ.get('EVOLVE_SPEED_TOL', 0.02))
+# Iteration 778 tried breeding without this tie, and with 1% (results/evolution-review-778.md, the loop on a landscape
+# fitted to the records): the fastest 3-13% faster, its middle 1-26% slower in 18 readings of 20 - so 2% stays.
 # Iteration 200 (the owner: pure Python, conservative): the surrogate
 # screen (results/drafts/surrogate-offline.md). A child whose predicted speed
 # and binary + image are both beaten - by SCREEN_MS and SCREEN_MT - by what was
@@ -2604,6 +2620,12 @@ def main(argv):
         carried = carry_pool([p for p in argv[argv.index('--carry') + 1].split(',') if p], set(pop))   # Iteration 562
         print('  carried in: %d designs, the strict fronts of %d databases and the named designs they hold' % (len(carried), len(argv[argv.index('--carry') + 1].split(','))), flush=True)
         pop += [get(g, [], how, 0) for g, how, _ in carried]
+        # Iteration 778: the ten shipped designs, and each with each new compile gene on - mutation alone reaches one gene
+        # of one design about once in 84 tries. thumb off: on x86 the same engine
+        for q in sorted(glob.glob(os.path.join(ROOT, 'designs', '*', 'record.json'))):
+            g0 = canon(require(dict(json.load(open(q))['genome'], thumb=0))); n0 = os.path.basename(os.path.dirname(q))
+            pop += [get(g0, [], 'founder: designs/%s' % n0, 0)] + [get(dict(g0, **{k: 1}), [], 'founder: designs/%s %s=1' % (n0, k), 0)
+                                                                    for k in NEWCC if express(dict(g0, **{k: 1})).get(k)]
     while len(pop) < N:                 # (from zero, already full)
         g, how = mutate(HUMAN[rnd.choice(list(HUMAN))], rnd)
         pop.append(get(g, [], 'seeded ' + how, 0))

@@ -9,16 +9,18 @@
 
 CC32 = clang
 CC = clang
+# FLAGS: link-time optimisation: needs the linker's LLVM plugin, which Debian and Ubuntu install with clang (measured; `make FLAGS=` builds without)
+FLAGS = -flto
 SRC = $(wildcard src/*)
 CCARM = clang --target=arm-linux-gnueabihf -march=armv7-a -mfloat-abi=hard -fuse-ld=lld
 
 all: forth
 
 forth: $(SRC)
-	$(CC) -Oz -fcf-protection=none -falign-functions=1 -falign-loops=1 -DENC=3 -DREG=1 -DFOLD=1 -DSCALE=0 -DVARSLOT=0 -DDSKEW=2048 -DFSYS=3 -DREGPIN=1 -DHOTCALLS=1 -DHASHK=18835 -DFBUFSZ=512 -DOPS10=1 -DSUPER=1 -o forth src/vm.c -fno-asynchronous-unwind-tables -static -no-pie -nostdlib -fno-stack-protector -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -Wl,-N -Wl,-z,norelro -Wl,--build-id=none -DRTLIB=1 src/rt-linux-x86_64.c -lgcc -ffunction-sections -fdata-sections -Wl,--gc-sections -Wl,-T,src/data-layout.ld
+	$(CC) $(FLAGS) -Oz -fcf-protection=none -falign-functions=1 -falign-loops=1 -DENC=3 -DREG=1 -DFOLD=1 -DSCALE=0 -DVARSLOT=0 -DDSKEW=2048 -DFSYS=3 -DREGPIN=1 -DHOTCALLS=1 -DHASHK=18835 -DFBUFSZ=512 -DOPS10=1 -DSUPER=1 -o forth src/vm.c -fno-asynchronous-unwind-tables -static -no-pie -nostdlib -fno-stack-protector -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -Wl,-N -Wl,-z,norelro -Wl,--build-id=none -DRTLIB=1 src/rt-linux-x86_64.c -lgcc -ffunction-sections -fdata-sections -Wl,--gc-sections -Wl,-T,src/data-layout.ld
 
 forth32: $(SRC)
-	$(CC32) -m32 -fno-pie -no-pie -Oz -fcf-protection=none -falign-functions=1 -falign-loops=1 -DENC=3 -DREG=1 -DFOLD=1 -DSCALE=0 -DVARSLOT=0 -DDSKEW=2048 -DFSYS=3 -DREGPIN=1 -DHOTCALLS=1 -DHASHK=18835 -DFBUFSZ=512 -DOPS10=1 -DSUPER=1 -o forth32 src/vm.c -fno-asynchronous-unwind-tables -static -no-pie -nostdlib -fno-stack-protector -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -Wl,-N -Wl,-z,norelro -Wl,--build-id=none -DRTLIB=1 src/rt-linux-i386.c -lgcc -ffunction-sections -fdata-sections -Wl,--gc-sections -Wl,-T,src/data-layout.ld
+	$(CC32) $(FLAGS) -m32 -fno-pie -no-pie -Oz -fcf-protection=none -falign-functions=1 -falign-loops=1 -DENC=3 -DREG=1 -DFOLD=1 -DSCALE=0 -DVARSLOT=0 -DDSKEW=2048 -DFSYS=3 -DREGPIN=1 -DHOTCALLS=1 -DHASHK=18835 -DFBUFSZ=512 -DOPS10=1 -DSUPER=1 -o forth32 src/vm.c -fno-asynchronous-unwind-tables -static -no-pie -nostdlib -fno-stack-protector -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -Wl,-N -Wl,-z,norelro -Wl,--build-id=none -DRTLIB=1 src/rt-linux-i386.c -lgcc -ffunction-sections -fdata-sections -Wl,--gc-sections -Wl,-T,src/data-layout.ld
 
 forth-arm: $(SRC)
 	$(CCARM) -Oz -fcf-protection=none -falign-functions=1 -falign-loops=1 -mthumb -DENC=3 -DREG=1 -DFOLD=1 -DSCALE=0 -DVARSLOT=0 -DDSKEW=2048 -DFSYS=3 -DREGPIN=1 -DHOTCALLS=1 -DHASHK=18835 -DFBUFSZ=512 -DOPS10=1 -DSUPER=1 -o forth-arm src/vm.c -fno-asynchronous-unwind-tables -static -no-pie -nostdlib -fno-stack-protector -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -Wl,-N -Wl,-z,norelro -Wl,--build-id=none -Wl,-u,raise -DRTLIB=1 src/rt-linux-armv7.c -lgcc -ffunction-sections -fdata-sections -Wl,--gc-sections -Wl,-T,src/data-layout.ld

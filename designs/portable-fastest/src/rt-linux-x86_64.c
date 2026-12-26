@@ -49,6 +49,9 @@ char **environ;
 #if defined(__clang__)     /* Iteration 709: the system-call stubs below - clang's engines only */
 #define RT_STUBS 1
 __attribute__((used)) int rt_errno;   /* the stubs write it by name - not static */
+#else
+#define RT_STUBS 0
+static int rt_errno;
 #endif
 int *__errno_location(void) { return &rt_errno; }
 
@@ -96,18 +99,50 @@ RT_SYS(execve, 59); RT_SYS(chdir, 80); RT_SYS(unlink, 87); RT_SYS(getrlimit, 97)
 RT_SYSW(setrlimit, 160); RT_SYSW(_exit, 231);
 #endif
 
+#if !RT_STUBS
+ssize_t read(int fd, void *b, size_t n)        { return S(0, fd, b, n); }
+ssize_t write(int fd, const void *b, size_t n) { return S(1, fd, b, n); }
+int mprotect(void *a, size_t n, int p)        { return (int)S(10, a, n, p); }   /* the guard pages: Iteration 75 */
+/* Iteration 75: what tools/cputime.c needs too - linked without the C
+   library it keeps a few pages resident, so the peak memory it reports
+   for a child is the child's, not the copy fork made of cputime. */
+int getrusage(__rusage_who_t w, struct rusage *u) { return (int)S(98, w, u, 0); }
+/* Iteration 707: the engine's system calls (vm-lab.c's SYSCALL6) - six arguments, no va_list, as rt_open; the variadic
+ * syscall below stays for any other caller, and --gc-sections drops it when there is none. */
+long rt_syscall6(long n, long a, long b, long c, long d, long e, long f) { return ok(sc(n, a, b, c, d, e, f)); }
+#endif
 long syscall(long n, ...)
 {
     va_list ap; long a[6]; int i;
     va_start(ap, n); for (i = 0; i < 6; i++) a[i] = va_arg(ap, long); va_end(ap);
     return ok(sc(n, a[0], a[1], a[2], a[3], a[4], a[5]));
 }
+#if !RT_STUBS
+int close(int fd)                              { return (int)S(3, fd, 0, 0); }
+#endif
 int isatty(int fd) { long t[8]; return S(16, fd, 0x5401, t) == 0; }   /* ioctl TCGETS: Iteration 231, a terminal unbuffered */
+#if !RT_STUBS
+off_t lseek(int fd, off_t o, int w)            { return S(8, fd, o, w); }
+int pipe(int fd[2])                            { return (int)S(22, fd, 0, 0); }
+int dup2(int a, int b)                         { return (int)S(33, a, b, 0); }
+pid_t getpid(void)                             { return (pid_t)S(39, 0, 0, 0); }
+pid_t fork(void)                               { return (pid_t)S(57, 0, 0, 0); }
+int execve(const char *p, char *const a[], char *const e[]) { return (int)S(59, p, a, e); }
+#endif
 pid_t waitpid(pid_t p, int *s, int o)          { return (pid_t)ok(sc(61, p, (long)s, o, 0, 0, 0)); }
 char *getcwd(char *b, size_t n)                { return S(79, b, n, 0) < 0 ? NULL : b; }
+#if !RT_STUBS
+int chdir(const char *p)                       { return (int)S(80, p, 0, 0); }
+int unlink(const char *p)                      { return (int)S(87, p, 0, 0); }
+int getrlimit(__rlimit_resource_t r, struct rlimit *l)       { return (int)S(97, r, l, 0); }
+int setrlimit(__rlimit_resource_t r, const struct rlimit *l) { return (int)S(160, r, l, 0); }
+#endif
 /* Iteration 257: the engine's open (vm-lab.c's OPEN3) - three arguments, so no
  * va_list and no register save area; the variadic open below stays for any
  * other caller, and --gc-sections drops it when there is none. */
+#if !RT_STUBS
+int rt_open(const char *p, int flags, int mode) { return (int)S(2, p, flags, mode); }
+#endif
 int open(const char *p, int flags, ...)
 {
     int mode = 0;
@@ -119,6 +154,16 @@ int open(const char *p, int flags, ...)
     }
     return (int)S(2, p, flags, mode);
 }
+#if !RT_STUBS
+void *mmap(void *a, size_t n, int prot, int flags, int fd, off_t o)
+{
+    long r = sc(9, (long)a, (long)n, prot, flags, fd, o);
+    if (r < 0 && r > -4096) { rt_errno = (int)-r; return MAP_FAILED; }
+    return (void *)r;
+}
+int munmap(void *a, size_t n)                  { return (int)S(11, a, n, 0); }
+void _exit(int s)                              { for (;;) sc(231, s, 0, 0, 0, 0, 0); }
+#endif
 void exit(int s)                               { _exit(s); }   /* no stdio to flush */
 void abort(void)
 {

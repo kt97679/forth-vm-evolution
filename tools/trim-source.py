@@ -2,7 +2,9 @@
 """tools/trim-source.py DESIGNDIR [--check] - a design's C cut to the code it uses (Iteration 776). The lab's engine carries
 every gene as an #if; a design compiles about a quarter of it. For each source file of DESIGNDIR/src: which branch of
 each conditional every build of the design takes (forth, forth32, forth-libc and, for a design with an ARM build,
-forth-arm; forth-libc also as another 64-bit host's, x86's macros undefined after the headers), asked of the preprocessor itself - a
+forth-arm; forth-libc also as another 64-bit host's, x86's macros undefined after the headers; and x86's three with the
+other compiler too, GCC for clang's designs and clang for GCC's, where it takes the design's flags - 778: until then the
+branch for the other one went, and `make CC=gcc` stopped on rt_errno), asked of the preprocessor itself - a
 marker after each directive, `cc -E` with the Makefile's own flags. A branch no build takes goes; a conditional that goes
 the same way in every build goes, its live branch kept; one that differs between builds stays. No other text changes but
 two or more blank lines, made one, and vm.c's opening comment: the lab file's history, replaced by what the file is, its
@@ -77,6 +79,15 @@ def compile_units(argv):
     return files, flags
 
 
+def second(argv):
+    """the same command by the other compiler, or None: not one of x86's, not here, or it refuses the design's flags"""
+    o = {'clang': 'gcc', 'cc': 'clang', 'gcc': 'clang'}.get(argv[0])
+    if not o or '--target=arm-linux-gnueabihf' in argv or not shutil.which(o): return None
+    flags = [a for a in compile_units(argv)[1] if a.startswith(('-f', '-O', '-m', '-W')) or a == '--param' or a.startswith('max-')]
+    p = subprocess.run([o] + flags + ['-x', 'c', '-c', '-o', os.devnull, '-'], input='int x;\n', capture_output=True, text=True)
+    return None if p.returncode else [o] + argv[1:]
+
+
 def trim(f, srcdirs, cmds):
     """the file's new text"""
     path = os.path.join(D, srcdirs[0], f); text = open(path).read(); lines = text.splitlines(True)
@@ -88,12 +99,12 @@ def trim(f, srcdirs, cmds):
     # in a header read inside a table or an expression a bare word is still one token to `cc -E`: nothing is compiled here
     seen, builds = [set() for _ in groups], 0
     with tempfile.TemporaryDirectory() as T:
-        for t, argv in cmds.items():
+        for t, argv in [(t + x, a) for t, c in cmds.items() for x, a in (('', c), (' second', second(c))) if a]:
             files, flags = compile_units(argv); sd = os.path.dirname(files[0])
             W = os.path.join(T, t); shutil.copytree(os.path.join(D, sd), os.path.join(W, sd))
             with open(os.path.join(W, sd, f), 'w') as o:
                 for n, l in enumerate(lines): o.write(l + at.get(n, ''))
-            for other in ((False, True) if t == 'forth-libc' and 'jit.c' not in os.listdir(os.path.join(W, sd)) else (False,)):
+            for other in ((False, True) if t.startswith('forth-libc') and 'jit.c' not in os.listdir(os.path.join(W, sd)) else (False,)):
                 here = [set() for _ in groups]; hit = False
                 for c in files:
                     if other:       # another 64-bit host: the system's headers read as this one's, then x86's macros undefined
@@ -134,6 +145,7 @@ OTHER = 'aarch64-linux-gnu-gcc'      # another host's build compared too, where 
 
 
 def with_other(cmds):
+    cmds = dict(cmds, **{'%s by %s' % (t, s[0]): s for t, s in ((t, second(c)) for t, c in cmds.items()) if s})
     if 'forth-libc' not in cmds or not shutil.which(OTHER) or os.path.exists(os.path.join(D, 'src', 'jit.c')): return cmds
     return dict(cmds, **{'forth-libc on ARM64': [OTHER] + cmds['forth-libc'][1:]})
 
@@ -142,10 +154,10 @@ def build_all(root, cmds):
     """target -> the built file's bytes (section headers and symbols out, as elf_tight.py), or its error"""
     r = {}
     for t, argv in cmds.items():
-        o = os.path.join(root, 'out-' + t.split()[-1]); a = [o if (argv[i - 1] == '-o') else x for i, x in enumerate(argv)]
+        o = os.path.join(root, 'out-' + t.replace(' ', '-')); a = [o if (argv[i - 1] == '-o') else x for i, x in enumerate(argv)]
         p = subprocess.run(a, cwd=root, capture_output=True, text=True)
         if p.returncode: r[t] = 'error: ' + p.stderr[-200:]; continue
-        if 'arm' not in t.lower(): subprocess.run(['strip', '-s', o], capture_output=True)
+        if 'arm' not in t.lower().split(' by ')[0]: subprocess.run(['strip', '-s', o], capture_output=True)
         r[t] = open(o, 'rb').read(); os.remove(o)
     return r
 

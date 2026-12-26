@@ -74,7 +74,20 @@ fastest (Iteration 775: the owner took the self-built over the 1.02 rule). The o
 
 - `make` (in a design's directory) - `forth`, the build the project measured: 8-byte cells, x86-64 Linux, without the
   C library (its own small runtime, `src/rt-linux-x86_64.c`), static. Needs gcc or clang - each design names its own
-  compiler in its Makefile (`make CC=gcc` works with either; another compiler gives other bytes, the same Forth).
+  compiler in its Makefile (`make CC=gcc` works in all ten, `make CC=clang` in all but portable-arm, whose
+  `-fno-crossjumping` is GCC's own; another compiler gives other bytes, the same Forth).
+- **Flags outside the genome** (Iteration 778) - three designs are built, at both widths, with options the search never
+  had, on a `FLAGS =` line (`make FLAGS=` builds without). Each time with them over the time without, on the AMD Ryzen
+  (clang 23, 11 alternations), and what they change in the engine, by clang 18:
+
+  | design | flags | 8-byte cells | 4-byte cells | engine, bytes |
+  |---|---|---|---|---|
+  | smallest | `-flto` (needs the linker's LLVM plugin; Debian and Ubuntu install it with clang) | 0.884 | 0.954 | -112 / -240 |
+  | fastest-x86-64 | `-fno-unroll-loops -fno-tree-vectorize -fno-tree-slp-vectorize` | 0.987 | 0.999 | -2,400 / -2,672 |
+  | fastest-x86-32 | `-fno-pie` | 0.993 | 1.004 (no change: always built so) | -16 / 0 |
+
+  The table above is without them. Four other designs were tried and keep none: the flags cost them more than 1 % at
+  one width or both.
 - `make forth-arm` - 4-byte cells for 32-bit ARM Linux (ARMv7, hard float), without the C library (its own runtime,
   `srcarm/rt-linux-armv7.c`), static - the build the lab measured on the Tegra (`./forth-arm image32.img`). A clang design
   cross-builds from any host with clang and lld; a GCC design builds on the ARM host with its own GCC

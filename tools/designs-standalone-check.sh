@@ -30,6 +30,14 @@ for n in $NAMES; do
         [ "$(grep -c ' ok - rebuilt from source byte for byte' "$L")" -ge 2 ] || bad="$bad; selfhost: not both widths ok"
     elif grep -q "^$n " designs/TRANSLATOR-BUILT 2> /dev/null; then did="$did (translator-built: no selfhost)"
     else bad="$bad; no selfhost rules, and TRANSLATOR-BUILT does not name it"; fi
+    # 778: by the other compiler, as designs/README.md says - trim-source.py had cut GCC's branch out of clang's designs
+    # (776: all ten stopped on rt_errno); portable-arm's -fno-crossjumping is GCC's own
+    O=gcc; grep -q '^CC = clang' "$D/Makefile" || O=clang
+    if ! grep -q 'fno-crossjumping' "$D/Makefile" && command -v $O > /dev/null; then
+        ( cd "$D" && make -s clean ) > /dev/null 2>&1
+        if ( cd "$D" && make -s forth forth32 test CC=$O CC32=$O ) >> "$L" 2>&1; then did="$did by-$O-too"; else bad="$bad; make CC=$O FAILED ($(tail -n 1 "$L" | cut -c1-60))"; fi
+        ( cd "$D" && make -s clean ) > /dev/null 2>&1
+    fi
     if [ ! -f "$D/src/jit.c" ] && command -v aarch64-linux-gnu-gcc > /dev/null && command -v qemu-aarch64 > /dev/null; then
         # 776: "any host" had never been tried - the C did not compile on one: the C library's build for 64-bit ARM, run
         if ( cd "$D" && rm -f forth-libc && make -s forth-libc CC='aarch64-linux-gnu-gcc -static' ) >> "$L" 2>&1; then
