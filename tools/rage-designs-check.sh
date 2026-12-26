@@ -10,6 +10,7 @@
 # what designs/ holds (652: the default was results/relf-designs-636.md, without 649's smallest).
 set -u
 T=$(mktemp -d) && cp -r designs "$T/designs" || exit 1
+for d in "$T"/designs/*/; do [ -f "$d/Makefile" ] && make -s -C "$d" clean > /dev/null 2>&1; done   # 781: cp -r dates an engine built long ago as new
 N=$(for r in designs/*/record.json; do printf '%s=%s,' "$(basename "$(dirname "$r")")" \
     "$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["id"])' "$r")"; done | sed 's/,$//')
 DB=${1:-$T/records.md}

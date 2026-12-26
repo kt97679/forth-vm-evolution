@@ -601,8 +601,10 @@ echo
 echo "the designs, each copied alone, rebuilt from source and tested (make selfhost selfhost32 test):"
 SH=$(mktemp -d)
 TB="$ROOT/designs/TRANSLATOR-BUILT"     # 714: designs shipped with the converter's images (tools/selfhost-ship.sh) - named, not rebuilt
+# 781: cleaned after the copy - cp -r dates every file anew, so an engine built long ago in designs/ (git ignores it) looked
+# up to date to make, and was the one tested: small-jit's forth32 of Iteration 775 or before stopped seed 100 twice
 for d in "$ROOT"/designs/*/; do [ -f "$d/record.json" ] && basename "$d"; done |
-    xargs -P 2 -I{} sh -c 'mkdir -p "$3/alone" && cp -r "$1/designs/$2" "$3/alone/" || { echo 1 > "$3/$2.rc"; exit 0; }
+    xargs -P 2 -I{} sh -c 'mkdir -p "$3/alone" && cp -r "$1/designs/$2" "$3/alone/" && make -s -C "$3/alone/$2" clean > /dev/null 2>&1 || { echo 1 > "$3/$2.rc"; exit 0; }
         if grep -q "^$2 " "$4" 2> /dev/null; then echo translator-built > "$3/$2.tb"; make -s -C "$3/alone/$2" test > "$3/$2.log" 2>&1
         else make -s -C "$3/alone/$2" selfhost selfhost32 test > "$3/$2.log" 2>&1; fi; echo $? > "$3/$2.rc"' x "$ROOT" {} "$SH" "$TB"
 for f in "$SH"/*.rc; do
@@ -612,29 +614,29 @@ for f in "$SH"/*.rc; do
     elif [ "$(cat "$f")" = 0 ] && [ "$(grep -c ' ok - rebuilt' "$SH/$n.log")" = 2 ]; then
         printf '  %-17s ok     %s\n' "$n" "$(grep ' ok - rebuilt' "$SH/$n.log" | sed 's/.* bytes//; s/^; its JIT layout.*/both widths, the JIT layouts too/' | head -1 | sed 's/^$/both widths/')"
     else
-        # 780: what the design's own checks said, whole - the first line alone had lost the laptop's one failure its reason.
-        # A self-build that wrote no image is run again for a minute (tools/selfhost-repeat.py): one that fails again
-        # is a failure; one that does not, in 100 runs and more, is said (SEE) and the design's other checks finished
+        # 780: what the design's own checks said, whole - the first line alone had lost the reason - and a self-build that
+        # wrote no image run again for a minute (tools/selfhost-repeat.py): whether it fails always or now and then
+        printf '  %-17s FAIL   %s\n' "$n" "$( (grep FAIL "$SH/$n.log" || tail -n 1 "$SH/$n.log") | head -1 | cut -c1-100)"; rc=1
         w=; grep -q "selfhost: $n image32.img FAIL - no image written" "$SH/$n.log" && w=4
         grep -q "selfhost: $n image.img FAIL - no image written" "$SH/$n.log" && w=8
-        if [ -n "$w" ] && python3 "$ROOT/tools/selfhost-repeat.py" "$SH/alone/$n" $w > "$SH/$n.again" 2>&1 \
-            && make -s -C "$SH/alone/$n" selfhost selfhost32 test > "$SH/$n.log2" 2>&1; then
-            printf '  %-17s SEE    its %s-byte self-build wrote no image once, then did every time\n' "$n" "$w"
-        else printf '  %-17s FAIL   %s\n' "$n" "$( (grep FAIL "$SH/$n.log" || tail -n 1 "$SH/$n.log") | head -1 | cut -c1-100)"; rc=1; fi
-        for f in "$SH/$n.log" "$SH/$n.again" "$SH/$n.log2"; do [ -f "$f" ] && tail -n 12 "$f" | cut -c1-400 | sed 's/^/      | /'; done
+        [ -z "$w" ] || python3 "$ROOT/tools/selfhost-repeat.py" "$SH/alone/$n" $w > "$SH/$n.again" 2>&1
+        for f in "$SH/$n.log" "$SH/$n.again"; do [ -f "$f" ] && tail -n 12 "$f" | cut -c1-400 | sed 's/^/      | /'; done
     fi
 done
 nd=$(ls "$SH"/*.rc 2> /dev/null | wc -l); [ "$nd" -eq 10 ] || { printf '  %-17s FAIL   %s of 10 designs checked\n' designs "$nd"; rc=1; }
-P=$SH/plant; mkdir -p "$P"; cp -r "$ROOT/designs/smallest" "$P/"     # 774: the design alone - it needs nothing beside it
+P=$SH/plant; mkdir -p "$P/in" && cp -r "$ROOT/designs/smallest" "$P/in/"     # 774: the design alone - it needs nothing beside it
+printf '#!/bin/sh\nexit 70\n' > "$P/in/smallest/forth"; chmod +x "$P/in/smallest/forth"      # 781: an engine built long ago, as above
+cp -r "$P/in/smallest" "$P/" && make -s -C "$P/smallest" clean > /dev/null 2>&1
+make -s -C "$P/smallest" selfhost > "$P/old.log" 2>&1 && c0=rebuilt || c0=used
 cp "$P/smallest/image.img" "$P/good.img"
 python3 -c "import sys; b = bytearray(open(sys.argv[1], 'rb').read()); b[-1] ^= 1; open(sys.argv[1], 'wb').write(b)" "$P/smallest/image.img"
 o1=$(make -s -C "$P/smallest" selfhost 2>&1) && c1=missed || c1=caught
 cp "$P/good.img" "$P/smallest/image.img"; sed -i 's/^32 CONSTANT G-HOTCALLS /31 CONSTANT G-HOTCALLS /' "$P/smallest/genes.4"
 grep -q '^31 CONSTANT G-HOTCALLS ' "$P/smallest/genes.4" || c2=unplanted
 [ -z "${c2:-}" ] && { o2=$(make -s -C "$P/smallest" selfhost 2>&1) && c2=missed || c2=caught; }
-if [ "$c1" = caught ] && [ "$c2" = caught ] && printf '%s\n%s\n' "$o1" "$o2" | grep -q 'FAIL - rebuilt from source, it differs'; then
-    printf '  %-17s ok     %s\n' planted "both caught: a flipped image byte, a changed gene"
-else printf '  %-17s FAIL   %s\n' planted "the image byte $c1, the gene $c2 - the check cannot fail"; rc=1; fi
+if [ "$c0" = rebuilt ] && [ "$c1" = caught ] && [ "$c2" = caught ] && printf '%s\n%s\n' "$o1" "$o2" | grep -q 'FAIL - rebuilt from source, it differs'; then
+    printf '  %-17s ok     %s\n' planted "both caught: a flipped image byte, a changed gene; an old engine rebuilt"
+else printf '  %-17s FAIL   %s\n' planted "the image byte $c1, the gene $c2, an old engine $c0"; rc=1; fi
 rm -rf "$SH"
 
 # The runs directory's tidying (Iteration 541): the copies sent to the remotes go from finished chains only, chain

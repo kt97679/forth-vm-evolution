@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """tools/selfhost-repeat.py DESIGNDIR 8|4 [SECONDS [JOBS]] - a design's self-build that wrote no image, run again and again
-(Iteration 780: small-jit's 4-byte one did on the laptop, once; 7,400 here did not, and the report had kept only the
-message's first line). DESIGNDIR: built (forth, forth32). Each run as selfhost.sh's: the engine compiles a new image from
+(Iteration 780: small-jit's 4-byte one did on the laptop, not here, and the report had kept only the message's first line;
+781: it failed there every time - an engine built long ago, tested in place of today's). DESIGNDIR: built (forth, forth32). Each run as selfhost.sh's: the engine compiles a new image from
 forth-src/ and the genes, which must be the shipped one byte for byte. Prints the count and, for the first failures, how each
 ended - the exit status (70: the engine's own report of a fault; -N: signal N), how far it got, its last words. Exit 0
 if at least 100 ran and none failed; 1 if one did; 2 if fewer ran. Default 60 seconds, 2 at a time. Run by

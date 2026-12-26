@@ -21,7 +21,7 @@ Each design's directory stands alone: copy it anywhere and build, test and self-
 read. It carries its engine's C, its images and their Forth source (`forth-src/`, `genes.4`), its checks (`test.sh`,
 `selfhost.sh`), its licence (`LICENCE.md`, `COPYING`) and a `README.md` of its own:
 
-    cp -r designs/portable-knee /tmp && cd /tmp/portable-knee && make && make test && make selfhost
+    cp -a designs/portable-knee /tmp && cd /tmp/portable-knee && make && make test && make selfhost
 
 Their READMEs, generated from what each directory holds (tools/design-readme.py): `best-all-round/README.md`,
 `fastest-x86-32/README.md`, `fastest-x86-64/README.md`, `least-memory/README.md`, `portable-arm/README.md`,
