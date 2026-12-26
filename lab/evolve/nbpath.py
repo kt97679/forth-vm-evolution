@@ -49,7 +49,7 @@ def side(old):
     if p in KIT_FILES or p.startswith(KIT_DIRS): return 'shared'
     if p.startswith('results/') and '/' not in p[8:] and any(fnmatch.fnmatch(p[8:], g) for g in PUBLIC_RESULTS):
         return 'master'
-    if any(p == a or p.startswith(a) for a, _ in RENAMED): return 'private'
+    if any(p == a or (p + '/').startswith(a) for a, _ in RENAMED): return 'private'   # 783: a directory without its slash too
     if p in PRIVATE or p.startswith(PRIVATE_DIRS) or any(fnmatch.fnmatch(p, g) for g in PRIVATE_GLOBS): return 'private'
     return 'master'
 
@@ -58,6 +58,7 @@ def rel(old):
     """the path inside its own tree: the notebook's renamed, the rest as they were."""
     p = old[2:] if old.startswith('./') else old
     for a, b in RENAMED:
+        if p + '/' == a: return b.rstrip('/')           # 783: `results/pending`, batch-check.sh's default, was notebook/results/pending
         if p == a or p.startswith(a): return b + p[len(a):]
     return p
 
