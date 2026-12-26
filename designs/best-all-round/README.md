@@ -17,7 +17,8 @@ nothing outside it is read. GPLv2 only (LICENCE.md; the text: COPYING).
 
 - `make test` - each engine built here runs its image: a definition, THROW and CATCH across interpreter levels, 30,000
   uncaught ABORTs, and what a program can get wrong - a last line without its newline, a line over 256 characters, a
-  THEN without its IF, a file that includes itself: refused with a message, the session going on.
+  word or a string over 255, a THEN without its IF, a file that includes itself: refused with a message, the session
+  going on.
 - `make selfhost` (`make selfhost32`) - self-hosting: the engine runs the image, which compiles a new image from
   source - forth-src/ (the kernel, the overlays the genes name, the CV8 cross compiler cross-cv8.4) and the design's
   genes as Forth (genes.4, genes32.4); the new image must be image.img (image32.img) byte for byte.

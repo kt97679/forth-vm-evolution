@@ -157,8 +157,9 @@ CREATE RENAME-BLOCK 16 ALLOT  CREATE RENAME-PATHS 512 ALLOT
   RENAME-PATHS 256 + ZPLACE RENAME-PATHS ZPLACE
   RENAME-BLOCK 16 ERASE RENAME-PATHS RENAME-BLOCK ! RENAME-PATHS 256 + RENAME-BLOCK 8 + !
   RENAME-BLOCK 82 SYSCALL 0<> ;
+: LEN? ( u --- u )  DUP 255 > ABORT" Over 255 characters" ;   \ the kernel's ?LEN (779), here too: an older image has none
 : C" ( "ccc<quote>" --- ) ( run time: --- c-addr )   \ the counted string kept on the heap
-  34 PARSE DUP 1+ ALLOCATE DROP DUP >R 2DUP C! 1+ SWAP CMOVE R> POSTPONE LITERAL ; IMMEDIATE
+  34 PARSE LEN? DUP 1+ ALLOCATE DROP DUP >R 2DUP C! 1+ SWAP CMOVE R> POSTPONE LITERAL ; IMMEDIATE
 \ The sixth wave (Iteration 170). RECURSE in :NONAME: the kernel's and the
 \ byte compilers' RECURSE call LAST's word - a :NONAME has no header, so its
 \ own xt is kept, and used while no header is newer (coreexttest).
@@ -252,9 +253,9 @@ CREATE S"-BUFS 512 ALLOT  VARIABLE S"-NEXT  0 S"-NEXT !
 ' S" CONSTANT 'S"
 : S" ( "ccc<quote>" --- ) ( interpreted: --- c-addr u )
   STATE @ IF 'S" EXECUTE EXIT THEN
-  [CHAR] " PARSE DUP >R S"-BUF DUP >R SWAP CMOVE R> R> ; IMMEDIATE
+  [CHAR] " PARSE LEN? DUP >R S"-BUF DUP >R SWAP CMOVE R> R> ; IMMEDIATE
 CREATE S\-BUF 256 ALLOT  VARIABLE S\-N
-: S\-C, ( c --- )  S\-BUF S\-N @ + C! 1 S\-N +! ;
+: S\-C, ( c --- )  S\-BUF S\-N @ LEN? + C! 1 S\-N +! ;
 : S\-NEXT ( --- c )   \ the next character of the input, 0 past its end
   SOURCE >IN @ > IF >IN @ + C@ ELSE DROP 0 THEN 1 >IN +! ;
 : HEXDIGIT ( c --- n )  DUP [CHAR] a [CHAR] z 1+ WITHIN IF 32 - THEN DUP [CHAR] 9 > IF 55 - ELSE [CHAR] 0 - THEN ;

@@ -107,7 +107,7 @@ fastest (Iteration 775: the owner took the self-built over the 1.02 rule). The o
 - `make tight` - the file exactly as measured: the same loaded bytes, without section headers or symbols (python3).
 - `make test` - each engine built in the directory runs its image: a definition, THROW and CATCH across the JIT's
   levels, 30,000 uncaught ABORTs, and what a program can get wrong - a last line without its newline, a line over 256
-  characters, a THEN without its IF, a file that includes itself (`test.sh`); `make test` from the top runs it in all ten.
+  characters, a word or a string over 255, a THEN without its IF, a file that includes itself (`test.sh`); `make test` from the top runs it in all ten.
 - `make selfhost` (`make selfhost32`) - the image rebuilt from its source by its own engine: `image.img` runs the CV8
   cross compiler (`forth-src/cross-cv8.4`) on the kernel and overlays in `forth-src/` with the design's genes (`genes.4`,
   `genes32.4`), and the image it writes must be `image.img` byte for byte (`selfhost.sh`); `make selfhost` from the
@@ -136,8 +136,9 @@ in a built and validated tree (README.md, "Build and test").
 The images are self-built (Iteration 675): the project's converter (`tools/layout.py`) made the first image of each
 design, that image cross-compiled its successor from source, and the successor rebuilt itself byte for byte - 16-304
 bytes smaller than the converter's; the converter's are the ones the search measured. The kernel fixes of Iterations
-776 and 777 (what `make test` checks last, above) made every image 80-104 bytes larger than the table's (92-108 at
-4-byte cells), on code no workload runs hot. All ten since Iteration 775 (the last three after the speed check on the
+776, 777 and 779 (what `make test` checks last, above) made every image 112-152 bytes larger than the table's (128-156 at
+4-byte cells), on code no workload runs hot but the length asked of each word read: 1-2 % of the instructions of
+compiling, 0.2-0.4 % over the seven workloads. All ten since Iteration 775 (the last three after the speed check on the
 laptop - see ‡ above). `tools/selfhost-ship.sh designs` makes them, after `export-designs.py` and
 `lab/evolve/export-arm.py`. A design the cross compiler cannot yet build, or one ruled too slow self-built, keeps the
 converter's images, and `TRANSLATOR-BUILT` here names it with the reason (`make selfhost` and the tests skip it); with

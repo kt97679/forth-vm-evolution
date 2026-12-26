@@ -253,7 +253,7 @@ ALIGN
 : (ABORT")8 ( f --- )
   IF HANDLER @ IF -2 THROW THEN R> COUNT TYPE SPACE HERE COUNT 2DUP + C@ BL = AND TYPE CR -2 THROW
   ELSE R> COUNT + >R THEN ;
-: STRING,8 ( c-addr u --- )  DUP C, HERE OVER ALLOT SWAP MOVE ;
+: STRING,8 ( c-addr u --- )  ?LEN DUP C, HERE OVER ALLOT SWAP MOVE ;
 
 
 \ ---- DO ... LOOP ----------------------------------------------------

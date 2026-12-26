@@ -21,6 +21,11 @@ printf '12 .%80s\n' '' > "$wide"                                                
 printf ': INC S" %s" INCLUDED ;\nS" INC" EVALUATE 1 . 2 . 3 .\n' "$wide" > "$ev"
 full=$(printf '%-255s.' '5 . 6')                                                # 256 characters
 printf 'S" %s" INCLUDED\n' "$self" > "$self"                                    # a file that includes itself
+build='CREATE B 2000 ALLOT VARIABLE N
+: +S ( a u --- ) DUP >R B N @ + SWAP CMOVE R> N +! ;
+: +N ( c n --- ) 0 DO DUP B N @ + C! 1 N +! LOOP DROP ;
+: QS 34 1 +N 32 1 +N ; : QE 34 1 +N ;
+: RUN B N @ EVALUATE ;'                                                         # a text longer than a line, EVALUATEd
 long=$(i=0; while [ $i -lt 40 ]; do printf '1 DROP '; i=$((i + 1)); done)       # 280 characters
 { echo ': T ABORT ;'; i=0; while [ $i -lt 30000 ]; do echo T; i=$((i + 1)); done; echo '7 . BYE'; } > "$leak"
 check() {   # check ENGINE IMAGE NAME EXPECTED INPUT - the output must hold EXPECTED
@@ -57,6 +62,16 @@ for e in forth forth32 forth-libc; do
 7 . BYE' || ok=0
     check $e $img include-evaluate '12 1 2 3 ' "S\" $ev\" INCLUDED
 7 . BYE" || ok=0
+    # 779 (relf): what a counted string cannot hold is refused, a word and a string both - 259 characters from DUP ran DUP
+    check $e $img long-token '7 Over 255 characters' "$build
+7 . 0 N !  S\" 5 DUP\" +S 97 256 +N RUN . .
+BYE" || ok=0
+    check $e $img long-string 'Over 255 characters' "$build
+0 N !  S\" S\" +S QS 97 300 +N QE S\"  . DROP\" +S RUN
+BYE" || ok=0
+    check $e $img long-string-compiled 'Over 255 characters' "$build
+0 N !  S\" : T S\" +S QS 97 300 +N QE S\"  . DROP ; T\" +S RUN
+BYE" || ok=0
     check $e $img include-itself 'Includes too deep' "S\" $self\" INCLUDED
 7 . BYE" || ok=0
     out=$(timeout 120 ./$e $img < "$leak" 2>&1 | tail -n 1)

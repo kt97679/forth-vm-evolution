@@ -59,8 +59,8 @@ S" 61 49 62 50 63 51 64 52 65 53 66 54 67 55 101 56 102 57 103 58 104 59 107 60 
 -1 CONSTANT G-JITX          \ --jitx: every code word in jit_wends
 0 CONSTANT G-GUARD-ABORT   \ the gene abortif: ABORT" guarded by ?BRANCH (sod16.guard_aborts; 714)
 G-LIST: G-HOT-INLINE  \ calls inlined: caller callee k (the k-th call), as the translator chose them
-S" PARSE-WORD SOURCE 1 WORD PARSE-WORD 1 WORD HERE 1 WORD BL 1 INTERPRET WORD 1 INTERPRET FIND 1 " G+
-S" ?STACK DEPTH 1 ?STACK U> 1 C, HERE 1 REFILL SOURCE-ID 1 " G+
+S" PARSE-WORD SOURCE 1 WORD PARSE-WORD 1 WORD HERE 1 WORD BL 1 INTERPRET FIND 1 ?STACK DEPTH 1 " G+
+S" ?STACK U> 1 C, HERE 1 REFILL SOURCE-ID 1 REFILL SOURCE-ID 2 " G+
 0 CONSTANT G-FACTOR        \ the gene factor: repeated cold code in headerless bodies (layout.py --factor; 715)
 0 CONSTANT G-FACTOR-ANY    \ ...every word, the profile aside (--factor-share above 1)
 G-LIST: G-FACTOR-COLD  \ ...the words below --factor-share of the reference dispatches

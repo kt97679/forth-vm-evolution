@@ -804,9 +804,7 @@ VARIABLE INCLUDE-POINTER ( --- a-addr)
 \ true if it was successfully refilled. A line is 256 characters at most: a
 \ longer one is refused (Iteration 776 - the terminal's was cut short and a
 \ file's split in two, a word with it, nothing said), so one more is asked for
-\ (777, relf: a line of exactly 256 was refused). Left: one word of 256
-\ characters, alone on its line, makes WORD's count 0, an empty line's -
-\ refusing it in WORD is 1-3 % of the instructions of compiling.
+\ (777, relf: a line of exactly 256 was refused).
   SOURCE-ID -1 = IF
    0 \ Not refillable for EVALUATE
   ELSE
@@ -870,12 +868,19 @@ VARIABLE INCLUDE-POINTER ( --- a-addr)
 \ a counted string.
   2DUP C! CHAR+ SWAP CMOVE ;
 
+: ?LEN ( u --- u )
+\ Refuse what a counted string cannot hold: its count is a byte. An EVALUATEd
+\ text has no limit of its own, so 259 characters beginning with DUP ran DUP,
+\ and S" of 800 wrote them all to POCKET and past it (relf's 1006; 779).
+  DUP 255 > ABORT" Over 255 characters" ;
+
 : WORD ( c --- addr )
 \ Parse a character sequence delimited by character c and return the
 \ address of a counted string that is a copy of it. The counted
 \ string is actually placed at HERE. The character after the counted
 \ string is set to a space.
-  PARSE-WORD HERE DUP >R PLACE BL R@ COUNT + C! R> ;   \ HERE once, as klookup's WORD8
+  PARSE-WORD DUP 255 > IF ?LEN THEN   \ asked here: a call for every word is 4-6 % of the instructions of compiling, this 1-2 %
+  HERE DUP >R PLACE BL R@ COUNT + C! R> ;   \ HERE once, as klookup's WORD8
 
 \ PART 8: INTERPRETER HELPER WORDS
 
@@ -1358,7 +1363,7 @@ VARIABLE POCKET ( --- a-addr )
 : STRING, ( c-addr u --- )
 \ Compile a counted string inline and align - what (S"), (.") and
 \ (ABORT") skip at run time (Iteration 125; RelF's, aligned here).
-  DUP C, HERE OVER ALLOT SWAP MOVE ALIGN ;
+  ?LEN DUP C, HERE OVER ALLOT SWAP MOVE ALIGN ;
 
 : ."  ( "ccc<quote>" --- )
 \ Parse a string delimited by " and compile the following runtime semantics.
@@ -1370,7 +1375,7 @@ VARIABLE POCKET ( --- a-addr )
 \ Parse a string delimited by " and compile the following runtime semantics.
 \ Runtime: ( --- c-addr u) Return start address and length of that string.
   STATE @ IF POSTPONE (S") 34 PARSE STRING,
-             ELSE 34 PARSE POCKET PLACE POCKET COUNT THEN ; IMMEDIATE
+             ELSE 34 PARSE ?LEN POCKET PLACE POCKET COUNT THEN ; IMMEDIATE
 
 : ABORT"  ( "ccc<quote>" --- )
 \ Parse a string delimited by " and compile the following runtime semantics.
