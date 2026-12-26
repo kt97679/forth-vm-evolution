@@ -2621,11 +2621,12 @@ def main(argv):
         print('  carried in: %d designs, the strict fronts of %d databases and the named designs they hold' % (len(carried), len(argv[argv.index('--carry') + 1].split(','))), flush=True)
         pop += [get(g, [], how, 0) for g, how, _ in carried]
         # Iteration 778: the ten shipped designs, and each with each new compile gene on - mutation alone reaches one gene
-        # of one design about once in 84 tries. thumb off: on x86 the same engine
+        # of one design about once in 84 tries. thumb off: on x86 the same engine. 780: and nocet, for the three
+        # without it - Gentoo's clang adds CET's marks by default (fastest-x86-32 +1,216 bytes), Ubuntu's, till 99, did not
         for q in sorted(glob.glob(os.path.join(ROOT, 'designs', '*', 'record.json'))):
             g0 = canon(require(dict(json.load(open(q))['genome'], thumb=0))); n0 = os.path.basename(os.path.dirname(q))
             pop += [get(g0, [], 'founder: designs/%s' % n0, 0)] + [get(dict(g0, **{k: 1}), [], 'founder: designs/%s %s=1' % (n0, k), 0)
-                                                                    for k in NEWCC if express(dict(g0, **{k: 1})).get(k)]
+                                                                    for k in NEWCC + ('nocet',) if not g0.get(k) and express(dict(g0, **{k: 1})).get(k)]
     while len(pop) < N:                 # (from zero, already full)
         g, how = mutate(HUMAN[rnd.choice(list(HUMAN))], rnd)
         pop.append(get(g, [], 'seeded ' + how, 0))

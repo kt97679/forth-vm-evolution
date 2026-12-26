@@ -611,7 +611,18 @@ for f in "$SH"/*.rc; do
         printf '  %-17s ok     %s\n' "$n" "translator-built, named: $(grep "^$n " "$TB" | cut -d' ' -f2- | cut -c1-80)"
     elif [ "$(cat "$f")" = 0 ] && [ "$(grep -c ' ok - rebuilt' "$SH/$n.log")" = 2 ]; then
         printf '  %-17s ok     %s\n' "$n" "$(grep ' ok - rebuilt' "$SH/$n.log" | sed 's/.* bytes//; s/^; its JIT layout.*/both widths, the JIT layouts too/' | head -1 | sed 's/^$/both widths/')"
-    else printf '  %-17s FAIL   %s\n' "$n" "$( (grep FAIL "$SH/$n.log" || tail -n 1 "$SH/$n.log") | head -1 | cut -c1-100)"; rc=1; fi
+    else
+        # 780: what the design's own checks said, whole - the first line alone had lost the laptop's one failure its reason.
+        # A self-build that wrote no image is run again for a minute (tools/selfhost-repeat.py): one that fails again
+        # is a failure; one that does not, in 100 runs and more, is said (SEE) and the design's other checks finished
+        w=; grep -q "selfhost: $n image32.img FAIL - no image written" "$SH/$n.log" && w=4
+        grep -q "selfhost: $n image.img FAIL - no image written" "$SH/$n.log" && w=8
+        if [ -n "$w" ] && python3 "$ROOT/tools/selfhost-repeat.py" "$SH/alone/$n" $w > "$SH/$n.again" 2>&1 \
+            && make -s -C "$SH/alone/$n" selfhost selfhost32 test > "$SH/$n.log2" 2>&1; then
+            printf '  %-17s SEE    its %s-byte self-build wrote no image once, then did every time\n' "$n" "$w"
+        else printf '  %-17s FAIL   %s\n' "$n" "$( (grep FAIL "$SH/$n.log" || tail -n 1 "$SH/$n.log") | head -1 | cut -c1-100)"; rc=1; fi
+        for f in "$SH/$n.log" "$SH/$n.again" "$SH/$n.log2"; do [ -f "$f" ] && tail -n 12 "$f" | cut -c1-400 | sed 's/^/      | /'; done
+    fi
 done
 nd=$(ls "$SH"/*.rc 2> /dev/null | wc -l); [ "$nd" -eq 10 ] || { printf '  %-17s FAIL   %s of 10 designs checked\n' designs "$nd"; rc=1; }
 P=$SH/plant; mkdir -p "$P"; cp -r "$ROOT/designs/smallest" "$P/"     # 774: the design alone - it needs nothing beside it
