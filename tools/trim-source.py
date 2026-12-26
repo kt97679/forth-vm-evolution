@@ -83,9 +83,10 @@ def second(argv):
     """the same command by the other compiler, or None: not one of x86's, not here, or it refuses the design's flags"""
     o = {'clang': 'gcc', 'cc': 'clang', 'gcc': 'clang'}.get(argv[0])
     if not o or '--target=arm-linux-gnueabihf' in argv or not shutil.which(o): return None
-    flags = [a for a in compile_units(argv)[1] if a.startswith(('-f', '-O', '-m', '-W')) or a == '--param' or a.startswith('max-')]
+    rest = [a for i, a in enumerate(argv) if i and a != '-mllvm' and argv[i - 1] != '-mllvm']    # 782: clang's own, DISPATCH's
+    flags = [a for a in compile_units(argv[:1] + rest)[1] if a.startswith(('-f', '-O', '-m', '-W')) or a == '--param' or a.startswith('max-')]
     p = subprocess.run([o] + flags + ['-x', 'c', '-c', '-o', os.devnull, '-'], input='int x;\n', capture_output=True, text=True)
-    return None if p.returncode else [o] + argv[1:]
+    return None if p.returncode else [o] + rest
 
 
 def trim(f, srcdirs, cmds):

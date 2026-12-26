@@ -623,6 +623,8 @@ for f in "$SH"/*.rc; do
         for f in "$SH/$n.log" "$SH/$n.again"; do [ -f "$f" ] && tail -n 12 "$f" | cut -c1-400 | sed 's/^/      | /'; done
     fi
 done
+echo "a dispatch jump of its own for every instruction, by this clang (tools/dispatch-check.py - 782):"
+python3 "$ROOT/tools/dispatch-check.py" "$SH/alone" || rc=1
 nd=$(ls "$SH"/*.rc 2> /dev/null | wc -l); [ "$nd" -eq 10 ] || { printf '  %-17s FAIL   %s of 10 designs checked\n' designs "$nd"; rc=1; }
 P=$SH/plant; mkdir -p "$P/in" && cp -r "$ROOT/designs/smallest" "$P/in/"     # 774: the design alone - it needs nothing beside it
 printf '#!/bin/sh\nexit 70\n' > "$P/in/smallest/forth"; chmod +x "$P/in/smallest/forth"      # 781: an engine built long ago, as above

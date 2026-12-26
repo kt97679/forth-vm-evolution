@@ -8,19 +8,23 @@
 
 CC32 = clang
 CC = clang
+# DISPATCH: a jump of its own for every instruction. clang 18 and 20 give it without asking, 19, 22 and 23
+#   not, and run up to 1.8 times slower: asked of the compiler, left out where it does not know the options.
+TAILDUP = -mllvm -tail-dup-pred-size=9999 -mllvm -tail-dup-succ-size=9999
+DISPATCH = $(shell echo 'int x;' | $(1) $(TAILDUP) -x c -c -o /dev/null - 2> /dev/null && echo '$(TAILDUP)')
 SRC = src/data-layout.ld src/jit.c src/rt-linux-x86_64.c src/spn-abi.h src/spn-markers.c src/spn-stencils.c src/vm-fold-bodies.h src/vm-fold-table.h src/vm-jit-ops.h src/vm-ops10-table.h src/vm-tag2-esc.h src/vm-tag2-one.h src/vm.c
 SRC32 = src32/data-layout.ld src32/jit.c src32/rt-linux-i386.c src32/rt-linux-x86_64.c src32/spn-abi.h src32/spn-markers.c src32/spn-stencils.c src32/vm-fold-bodies.h src32/vm-fold-table.h src32/vm-jit-ops.h src32/vm-ops10-table.h src32/vm-tag2-esc.h src32/vm-tag2-one.h src32/vm.c
 
 all: forth
 
 forth: $(SRC)
-	$(CC) -Oz -DENC=3 -DREG=1 -DFOLD=1 -DSCALE=0 -DVARSLOT=0 -DDSKEW=2048 -DFSYS=2 -DREGPIN=2 -DSPEC=1 -DTAG2=1 -DX_JIT=1 -DBFIND=1 -DJITX=1 -DJITLOOP=1 -DJITINL=1 -DJITMUL=1 -DJITTAIL=1 -DOPS10=1 -DX_FILL=1 -DX_FIND=1 -DX_HASH=1 -DX_PARSE=1 -DX_PLACE=1 -DX_SCAN=1 -DX_SKIP=1 -DX_THREADFIND=1 -DX_TONUMBER=1 -o forth src/vm.c -I src -I src src/spn-stencils.c src/spn-markers.c -fno-asynchronous-unwind-tables -static -no-pie -nostdlib -fno-stack-protector -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -Wl,-N -Wl,-z,norelro -Wl,--build-id=none -DRTLIB=1 src/rt-linux-x86_64.c -lgcc -ffunction-sections -fdata-sections -Wl,--gc-sections -Wl,-T,src/data-layout.ld
+	$(CC) $(call DISPATCH,$(CC)) -Oz -DENC=3 -DREG=1 -DFOLD=1 -DSCALE=0 -DVARSLOT=0 -DDSKEW=2048 -DFSYS=2 -DREGPIN=2 -DSPEC=1 -DTAG2=1 -DX_JIT=1 -DBFIND=1 -DJITX=1 -DJITLOOP=1 -DJITINL=1 -DJITMUL=1 -DJITTAIL=1 -DOPS10=1 -DX_FILL=1 -DX_FIND=1 -DX_HASH=1 -DX_PARSE=1 -DX_PLACE=1 -DX_SCAN=1 -DX_SKIP=1 -DX_THREADFIND=1 -DX_TONUMBER=1 -o forth src/vm.c -I src -I src src/spn-stencils.c src/spn-markers.c -fno-asynchronous-unwind-tables -static -no-pie -nostdlib -fno-stack-protector -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -Wl,-N -Wl,-z,norelro -Wl,--build-id=none -DRTLIB=1 src/rt-linux-x86_64.c -lgcc -ffunction-sections -fdata-sections -Wl,--gc-sections -Wl,-T,src/data-layout.ld
 
 forth32: $(SRC32)
-	$(CC32) -m32 -fno-pie -no-pie -Oz -DENC=3 -DREG=1 -DFOLD=1 -DSCALE=0 -DVARSLOT=0 -DDSKEW=2048 -DFSYS=2 -DREGPIN=2 -DSPEC=1 -DTAG2=1 -DX_JIT=1 -DBFIND=1 -DJITX=1 -DJITLOOP=1 -DJITINL=1 -DJITMUL=1 -DJITTAIL=1 -DOPS10=1 -DX_FILL=1 -DX_FIND=1 -DX_HASH=1 -DX_PARSE=1 -DX_PLACE=1 -DX_SCAN=1 -DX_SKIP=1 -DX_THREADFIND=1 -DX_TONUMBER=1 -o forth32 src32/vm.c -I src32 -I src32 src32/spn-stencils.c src32/spn-markers.c -fno-asynchronous-unwind-tables -static -no-pie -nostdlib -fno-stack-protector -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -Wl,-N -Wl,-z,norelro -Wl,--build-id=none -DRTLIB=1 src32/rt-linux-i386.c -lgcc -ffunction-sections -fdata-sections -Wl,--gc-sections -Wl,-T,src32/data-layout.ld
+	$(CC32) $(call DISPATCH,$(CC32)) -m32 -fno-pie -no-pie -Oz -DENC=3 -DREG=1 -DFOLD=1 -DSCALE=0 -DVARSLOT=0 -DDSKEW=2048 -DFSYS=2 -DREGPIN=2 -DSPEC=1 -DTAG2=1 -DX_JIT=1 -DBFIND=1 -DJITX=1 -DJITLOOP=1 -DJITINL=1 -DJITMUL=1 -DJITTAIL=1 -DOPS10=1 -DX_FILL=1 -DX_FIND=1 -DX_HASH=1 -DX_PARSE=1 -DX_PLACE=1 -DX_SCAN=1 -DX_SKIP=1 -DX_THREADFIND=1 -DX_TONUMBER=1 -o forth32 src32/vm.c -I src32 -I src32 src32/spn-stencils.c src32/spn-markers.c -fno-asynchronous-unwind-tables -static -no-pie -nostdlib -fno-stack-protector -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -Wl,-N -Wl,-z,norelro -Wl,--build-id=none -DRTLIB=1 src32/rt-linux-i386.c -lgcc -ffunction-sections -fdata-sections -Wl,--gc-sections -Wl,-T,src32/data-layout.ld
 
 forth-libc: $(SRC)
-	$(CC) -Oz -DENC=3 -DREG=1 -DFOLD=1 -DSCALE=0 -DVARSLOT=0 -DDSKEW=2048 -DFSYS=2 -DREGPIN=2 -DSPEC=1 -DTAG2=1 -DX_JIT=1 -DBFIND=1 -DJITX=1 -DJITLOOP=1 -DJITINL=1 -DJITMUL=1 -DJITTAIL=1 -DOPS10=1 -DX_FILL=1 -DX_FIND=1 -DX_HASH=1 -DX_PARSE=1 -DX_PLACE=1 -DX_SCAN=1 -DX_SKIP=1 -DX_THREADFIND=1 -DX_TONUMBER=1 -o forth-libc src/vm.c -I src -I src src/spn-stencils.c src/spn-markers.c -fno-asynchronous-unwind-tables
+	$(CC) $(call DISPATCH,$(CC)) -Oz -DENC=3 -DREG=1 -DFOLD=1 -DSCALE=0 -DVARSLOT=0 -DDSKEW=2048 -DFSYS=2 -DREGPIN=2 -DSPEC=1 -DTAG2=1 -DX_JIT=1 -DBFIND=1 -DJITX=1 -DJITLOOP=1 -DJITINL=1 -DJITMUL=1 -DJITTAIL=1 -DOPS10=1 -DX_FILL=1 -DX_FIND=1 -DX_HASH=1 -DX_PARSE=1 -DX_PLACE=1 -DX_SCAN=1 -DX_SKIP=1 -DX_THREADFIND=1 -DX_TONUMBER=1 -o forth-libc src/vm.c -I src -I src src/spn-stencils.c src/spn-markers.c -fno-asynchronous-unwind-tables
 
 tight: forth
 	python3 elf_tight.py forth   # optional: the file exactly as measured - no section headers or symbols

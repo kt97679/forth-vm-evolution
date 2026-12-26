@@ -23,6 +23,8 @@ for n in NAMES:
     fl = re.search(r'^# FLAGS: (.*) \(measured; .*\nFLAGS = (.*)$', mk, re.M)     # 778: tools/design-flags.py's
     if fl: L += ['- Both are built with `%s` - %s; found after the search, and timed on the project\'s machine.' % (fl.group(2), fl.group(1)),
                  '  Without: `make FLAGS=`.']
+    if '\nDISPATCH = ' in mk: L += ['- Built by clang 19, 22 or 23 it is given two LLVM options (`DISPATCH` in the Makefile), without which those',
+                                    '  versions share one dispatch jump among many instructions and the engine runs up to 1.8 times slower.']
     jit = os.path.exists(os.path.join(d, 'src', 'jit.c'))
     if has('forth-libc'):
         L.append('- `make forth-libc` - the same design with the C library%s.'

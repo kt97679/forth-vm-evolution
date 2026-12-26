@@ -88,6 +88,20 @@ fastest (Iteration 775: the owner took the self-built over the 1.02 rule). The o
 
   The table above is without them. Four other designs were tried and keep none: the flags cost them more than 1 % at
   one width or both.
+- **clang 19, 22 and 23** (Iteration 782) - these engines are fast because every instruction ends in a jump of its own.
+  clang 18 and 20 copy that jump everywhere without asking; 19, 22 and 23 stop at a limit (portable-fastest: 171 jumps by 18,
+  32 by 23), and the engine runs slower. The Makefiles of clang's designs, `smallest` aside, whose engine has one jump by
+  design, lift the limit on a `DISPATCH =` line, where the compiler knows the option. Time over clang 18's build, 8-byte
+  cells, on a shared x86-64 virtual machine - 5 % is noise there:
+
+  | design | clang 19: without, with | clang 23: without, with | GCC 13 |
+  |---|---|---|---|
+  | portable-fastest | 1.25, 0.96 | 1.59, 0.95 | - |
+  | portable-knee | 1.60, 0.95 | 0.98, 0.96 | 1.35 |
+  | small-jit | - | 1.03, 1.00 | 1.22 |
+  | fastest-x86-64 | - | 1.10, 1.03 | 1.15 |
+
+  So `make CC=gcc` works in clang's designs, and costs them speed. The table at the top is clang 18's and GCC 13's.
 - `make forth-arm` - 4-byte cells for 32-bit ARM Linux (ARMv7, hard float), without the C library (its own runtime,
   `srcarm/rt-linux-armv7.c`), static - the build the lab measured on the Tegra (`./forth-arm image32.img`). A clang design
   cross-builds from any host with clang and lld; a GCC design builds on the ARM host with its own GCC

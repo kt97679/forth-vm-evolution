@@ -9,22 +9,26 @@
 
 CC32 = clang
 CC = clang
+# DISPATCH: a jump of its own for every instruction. clang 18 and 20 give it without asking, 19, 22 and 23
+#   not, and run up to 1.8 times slower: asked of the compiler, left out where it does not know the options.
+TAILDUP = -mllvm -tail-dup-pred-size=9999 -mllvm -tail-dup-succ-size=9999
+DISPATCH = $(shell echo 'int x;' | $(1) $(TAILDUP) -x c -c -o /dev/null - 2> /dev/null && echo '$(TAILDUP)')
 SRC = $(wildcard src/*)
 CCARM = clang --target=arm-linux-gnueabihf -march=armv7-a -mfloat-abi=hard -fuse-ld=lld
 
 all: forth
 
 forth: $(SRC)
-	$(CC) -Oz -fcf-protection=none -falign-functions=1 -falign-loops=1 -DENC=3 -DREG=1 -DFOLD=1 -DSCALE=0 -DVARSLOT=0 -DDISPATCH256=1 -DGUARD=1 -DDSKEW=2048 -DFSYS=2 -DSPEC=1 -DESCAPE=1 -DOPS10=1 -DX_CMOVE=1 -DX_FILL=1 -DX_FIND=1 -DX_HASH=1 -DX_IPLUS=1 -DX_OVERBR=1 -DX_PARSE=1 -DX_PLACE=1 -DX_SCAN=1 -DX_SKIP=1 -DX_TONUMBER=1 -o forth src/vm.c -fno-asynchronous-unwind-tables -static -no-pie -nostdlib -fno-stack-protector -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -Wl,-N -Wl,-z,norelro -Wl,--build-id=none -DRTLIB=1 src/rt-linux-x86_64.c -lgcc -ffunction-sections -fdata-sections -Wl,--gc-sections -Wl,-T,src/data-layout.ld
+	$(CC) $(call DISPATCH,$(CC)) -Oz -fcf-protection=none -falign-functions=1 -falign-loops=1 -DENC=3 -DREG=1 -DFOLD=1 -DSCALE=0 -DVARSLOT=0 -DDISPATCH256=1 -DGUARD=1 -DDSKEW=2048 -DFSYS=2 -DSPEC=1 -DESCAPE=1 -DOPS10=1 -DX_CMOVE=1 -DX_FILL=1 -DX_FIND=1 -DX_HASH=1 -DX_IPLUS=1 -DX_OVERBR=1 -DX_PARSE=1 -DX_PLACE=1 -DX_SCAN=1 -DX_SKIP=1 -DX_TONUMBER=1 -o forth src/vm.c -fno-asynchronous-unwind-tables -static -no-pie -nostdlib -fno-stack-protector -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -Wl,-N -Wl,-z,norelro -Wl,--build-id=none -DRTLIB=1 src/rt-linux-x86_64.c -lgcc -ffunction-sections -fdata-sections -Wl,--gc-sections -Wl,-T,src/data-layout.ld
 
 forth32: $(SRC)
-	$(CC32) -m32 -fno-pie -no-pie -Oz -fcf-protection=none -falign-functions=1 -falign-loops=1 -DENC=3 -DREG=1 -DFOLD=1 -DSCALE=0 -DVARSLOT=0 -DDISPATCH256=1 -DGUARD=1 -DDSKEW=2048 -DFSYS=2 -DSPEC=1 -DESCAPE=1 -DOPS10=1 -DX_CMOVE=1 -DX_FILL=1 -DX_FIND=1 -DX_HASH=1 -DX_IPLUS=1 -DX_OVERBR=1 -DX_PARSE=1 -DX_PLACE=1 -DX_SCAN=1 -DX_SKIP=1 -DX_TONUMBER=1 -o forth32 src/vm.c -fno-asynchronous-unwind-tables -static -no-pie -nostdlib -fno-stack-protector -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -Wl,-N -Wl,-z,norelro -Wl,--build-id=none -DRTLIB=1 src/rt-linux-i386.c -lgcc -ffunction-sections -fdata-sections -Wl,--gc-sections -Wl,-T,src/data-layout.ld
+	$(CC32) $(call DISPATCH,$(CC32)) -m32 -fno-pie -no-pie -Oz -fcf-protection=none -falign-functions=1 -falign-loops=1 -DENC=3 -DREG=1 -DFOLD=1 -DSCALE=0 -DVARSLOT=0 -DDISPATCH256=1 -DGUARD=1 -DDSKEW=2048 -DFSYS=2 -DSPEC=1 -DESCAPE=1 -DOPS10=1 -DX_CMOVE=1 -DX_FILL=1 -DX_FIND=1 -DX_HASH=1 -DX_IPLUS=1 -DX_OVERBR=1 -DX_PARSE=1 -DX_PLACE=1 -DX_SCAN=1 -DX_SKIP=1 -DX_TONUMBER=1 -o forth32 src/vm.c -fno-asynchronous-unwind-tables -static -no-pie -nostdlib -fno-stack-protector -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -Wl,-N -Wl,-z,norelro -Wl,--build-id=none -DRTLIB=1 src/rt-linux-i386.c -lgcc -ffunction-sections -fdata-sections -Wl,--gc-sections -Wl,-T,src/data-layout.ld
 
 forth-arm: $(SRC)
-	$(CCARM) -Oz -fcf-protection=none -falign-functions=1 -falign-loops=1 -mthumb -DENC=3 -DREG=1 -DFOLD=1 -DSCALE=0 -DVARSLOT=0 -DDISPATCH256=1 -DGUARD=1 -DDSKEW=2048 -DFSYS=2 -DSPEC=1 -DESCAPE=1 -DOPS10=1 -DX_CMOVE=1 -DX_FILL=1 -DX_FIND=1 -DX_HASH=1 -DX_IPLUS=1 -DX_OVERBR=1 -DX_PARSE=1 -DX_PLACE=1 -DX_SCAN=1 -DX_SKIP=1 -DX_TONUMBER=1 -o forth-arm src/vm.c -fno-asynchronous-unwind-tables -static -no-pie -nostdlib -fno-stack-protector -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -Wl,-N -Wl,-z,norelro -Wl,--build-id=none -Wl,-u,raise -DRTLIB=1 src/rt-linux-armv7.c -lgcc -ffunction-sections -fdata-sections -Wl,--gc-sections -Wl,-T,src/data-layout.ld
+	$(CCARM) $(call DISPATCH,$(CCARM)) -Oz -fcf-protection=none -falign-functions=1 -falign-loops=1 -mthumb -DENC=3 -DREG=1 -DFOLD=1 -DSCALE=0 -DVARSLOT=0 -DDISPATCH256=1 -DGUARD=1 -DDSKEW=2048 -DFSYS=2 -DSPEC=1 -DESCAPE=1 -DOPS10=1 -DX_CMOVE=1 -DX_FILL=1 -DX_FIND=1 -DX_HASH=1 -DX_IPLUS=1 -DX_OVERBR=1 -DX_PARSE=1 -DX_PLACE=1 -DX_SCAN=1 -DX_SKIP=1 -DX_TONUMBER=1 -o forth-arm src/vm.c -fno-asynchronous-unwind-tables -static -no-pie -nostdlib -fno-stack-protector -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -Wl,-N -Wl,-z,norelro -Wl,--build-id=none -Wl,-u,raise -DRTLIB=1 src/rt-linux-armv7.c -lgcc -ffunction-sections -fdata-sections -Wl,--gc-sections -Wl,-T,src/data-layout.ld
 
 forth-libc: $(SRC)
-	$(CC) -Oz -fcf-protection=none -falign-functions=1 -falign-loops=1 -DENC=3 -DREG=1 -DFOLD=1 -DSCALE=0 -DVARSLOT=0 -DDISPATCH256=1 -DGUARD=1 -DDSKEW=2048 -DFSYS=2 -DSPEC=1 -DESCAPE=1 -DOPS10=1 -DX_CMOVE=1 -DX_FILL=1 -DX_FIND=1 -DX_HASH=1 -DX_IPLUS=1 -DX_OVERBR=1 -DX_PARSE=1 -DX_PLACE=1 -DX_SCAN=1 -DX_SKIP=1 -DX_TONUMBER=1 -o forth-libc src/vm.c -fno-asynchronous-unwind-tables
+	$(CC) $(call DISPATCH,$(CC)) -Oz -fcf-protection=none -falign-functions=1 -falign-loops=1 -DENC=3 -DREG=1 -DFOLD=1 -DSCALE=0 -DVARSLOT=0 -DDISPATCH256=1 -DGUARD=1 -DDSKEW=2048 -DFSYS=2 -DSPEC=1 -DESCAPE=1 -DOPS10=1 -DX_CMOVE=1 -DX_FILL=1 -DX_FIND=1 -DX_HASH=1 -DX_IPLUS=1 -DX_OVERBR=1 -DX_PARSE=1 -DX_PLACE=1 -DX_SCAN=1 -DX_SKIP=1 -DX_TONUMBER=1 -o forth-libc src/vm.c -fno-asynchronous-unwind-tables
 
 tight: forth
 	python3 elf_tight.py forth   # optional: the file exactly as measured - no section headers or symbols

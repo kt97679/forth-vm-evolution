@@ -258,7 +258,8 @@ gene('nopie', needs=lambda g, e: not e.get('clto') and not e.get('lto'))       #
 gene('nounroll', needs=lambda g, e: _clang(g, e) and e['opt'] != 'Os')         # clang's loop unrolling and vectorizing off
 gene('copt', needs=lambda g, e: _clang(g, e) and e['opt'] != 'O3')             # clang's other levels: -Os, where the genome's Os is its -Oz; -O1 for O2
 gene('noguess', needs=lambda g, e: not _clang(g, e))                           # GCC's -fno-guess-branch-probability: its guesses move the handlers
-NEWCC = ('clto', 'nopie', 'nounroll', 'copt', 'noguess')
+gene('cfewjmp', needs=_clang)                                                  # 782: clang's own limits on copying the dispatch jump (TAILDUP), which 19, 22 and 23 have: 400-4,100 bytes less, slower - gotodup is GCC's
+NEWCC = ('clto', 'nopie', 'nounroll', 'copt', 'noguess', 'cfewjmp')
 EXPRESSED['cv8'] += ['threads']   # Iteration 204: the dictionary in 16, 32, 64 or 128 chains (results/loop-audit.md)
 EXPRESSED['cv8'] += ['fsys']   # Iteration 202: file words and RESIZE in Forth, their handlers out
 EXPRESSED['cv8'] += ['regpin']   # Iteration 197: the VM registers pinned, 0-3 (results/forth-implementations-survey.md)
@@ -881,6 +882,22 @@ def arm_cross():
     engine/rt-linux-armv7.c; every other design is the Tegra's to build with its GCC (_build refuses it here). Set
     only by xcheck.py --sample --arm, around its ARM builds: never in the evolution."""
     return os.environ.get('EVOLVE_TARGET') == 'armv7'
+# Iteration 782 (results/seed100-compilers-782.md): a dispatch jump of its own for every instruction. clang makes one jump
+# of a function's computed gotos and copies it back late; 18 and 20 copy it everywhere, 19, 22 and 23 only up to these
+# limits: portable-fastest's 171 jumps are 24, 28 and 32 by 19, 22 and 23, its time 1.2-1.8 of clang 18's. Asked of the
+# compiler (18 has no such options, and no need). With LTO the code is made at the link: the linker's plugin is told too.
+TAILDUP = ('-tail-dup-pred-size=9999', '-tail-dup-succ-size=9999')
+_TAILDUP = {}
+def taildup(cc):
+    """TAILDUP as cc (a command, clang's) takes it at the compile, or [] where it knows no such options"""
+    k = tuple(cc)
+    if k not in _TAILDUP:
+        f = [w for o in TAILDUP for w in ('-mllvm', o)]
+        p = subprocess.run(list(k) + f + ['-x', 'c', '-c', '-o', os.devnull, '-'], input='int x;\n', capture_output=True, text=True)
+        _TAILDUP[k] = f if p.returncode == 0 else []
+    return list(_TAILDUP[k])
+
+
 ARM_CROSS_CC = ['clang', '--target=arm-linux-gnueabihf', '-march=armv7-a', '-mfloat-abi=hard', '-fuse-ld=lld']   # the armhf baseline
 
 def CCV(g):
@@ -958,7 +975,7 @@ def ccflags(g):
     e = express(g)
     if e.get('compiler'):                   # Iteration 262: clang - its -Oz for -Os, and only the flags it knows
         lvl = {'Os': '-Os', 'O2': '-O1'}[g['opt']] if e.get('copt') else '-Oz' if g['opt'] == 'Os' else '-' + g['opt']   # copt: 778
-        return ([lvl] + [w for k, f in CFLAGS.items() if e.get(k) and k not in GCC_ONLY for w in f.split()] + (['-fno-pie'] if e.get('nopie') else [])
+        return (([] if e.get('cfewjmp') else taildup(['clang'])) + [lvl] + [w for k, f in CFLAGS.items() if e.get(k) and k not in GCC_ONLY for w in f.split()] + (['-fno-pie'] if e.get('nopie') else [])
                 + (['-fno-unroll-loops', '-fno-tree-vectorize', '-fno-tree-slp-vectorize'] if e.get('nounroll') else []) + _thumb(e) + _EXTRA_CFLAGS)
     f = ['-' + g['opt']] + [w for k, f in CFLAGS.items() if e.get(k) for w in f.split()]   # a flag gene a genome lacks is off
     f += ['-fno-pie'] * bool(e.get('nopie')) + ['-fno-guess-branch-probability'] * bool(e.get('noguess'))   # 778
@@ -1205,6 +1222,7 @@ def _build(g, d):
             if sh(['python3', os.path.join(ROOT, 'tools', 'gen-jitk.py'), str(express(g)['jitk']), os.path.dirname(src)]).returncode:
                 raise RuntimeError('died: stack-cache generation')
         lto = ['-flto'] if express(g).get('lto') or express(g).get('clto') else []    # Iteration 260: the engine and its runtime as one
+        if express(g).get('clto') and not express(g).get('cfewjmp') and taildup(['clang']): lto += ['-Wl,-plugin-opt=' + o for o in TAILDUP]    # 782: at the link
         if lto and jit:                                      # the stencils outside it: the JIT reads their code as compiled
             objs = []
             for c in ('spn-stencils.c', 'spn-markers.c'):

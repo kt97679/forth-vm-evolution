@@ -9,6 +9,8 @@ nothing outside it is read. GPLv2 only (LICENCE.md; the text: COPYING).
 - `make` - `./forth`, 8-byte cells, x86-64 Linux, no C library (its own runtime: src/rt-linux-*.c); needs clang. Run:
   `./forth image.img` - type Forth; names are upper case; `BYE` leaves.
 - `make forth32` - 4-byte cells (32-bit support: gcc-multilib); `./forth32 image32.img`.
+- Built by clang 19, 22 or 23 it is given two LLVM options (`DISPATCH` in the Makefile), without which those
+  versions share one dispatch jump among many instructions and the engine runs up to 1.8 times slower.
 - `make forth-libc` - the same design with the C library: another CPU, little-endian, 8-byte cells (64-bit ARM and
   RISC-V Linux checked: `make forth-libc CC=cc`); `./forth-libc image.img`.
 - `make forth-arm` - 4-byte cells, 32-bit ARM Linux (ARMv7, hard float), no C library; `./forth-arm image32.img`.

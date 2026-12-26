@@ -11,6 +11,8 @@ nothing outside it is read. GPLv2 only (LICENCE.md; the text: COPYING).
 - `make forth32` - 4-byte cells (32-bit support: gcc-multilib); `./forth32 image32.img`.
 - Both are built with `-fno-unroll-loops -fno-tree-vectorize -fno-tree-slp-vectorize` - smaller, and no slower; found
   after the search, and timed on the project's machine. Without: `make FLAGS=`.
+- Built by clang 19, 22 or 23 it is given two LLVM options (`DISPATCH` in the Makefile), without which those
+  versions share one dispatch jump among many instructions and the engine runs up to 1.8 times slower.
 - `make forth-libc` - the same design with the C library (x86 Linux still: its JIT writes x86 code); `./forth-libc
   image.img`.
 - `make tight` - `./forth` exactly as measured: the loaded bytes, no section headers (python3).
