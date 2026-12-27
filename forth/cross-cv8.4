@@ -2088,7 +2088,9 @@ VARIABLE DPL
   T-SHADOW IF DUP CELL+ @ K-PRIM = IF 2 CELLS + @ ELSE DROP -1 THEN ELSE -1 THEN ;
 : RT-TESTS ( --- c-addr u ) S" 0= < = U< - <> > 0< DUP OVER " ;
 VARIABLE ST-AT  VARIABLE ST-N
-: ST3 ( a b c --- ) ST-AT @ 2 + C!-T ST-AT @ 1+ C!-T ST-AT @ C!-T 3 ST-AT +! 1 ST-N +! ;
+: ST3 ( a b c --- )
+  2 PICK 2 PICK OR OVER OR 255 > ABORT" cross: SUPER-TABLE - an opcode past a byte"
+  ST-AT @ 2 + C!-T ST-AT @ 1+ C!-T ST-AT @ C!-T 3 ST-AT +! 1 ST-N +! ;
 : SUPER-TABLE! ( --- )
   S" SUPER-TABLE" T-SHADOW 0= IF EXIT THEN @ >BODY-T DUP 1+ ST-AT ! 0 ST-N !
   G-RTFUSE IF
@@ -2099,7 +2101,9 @@ VARIABLE ST-AT  VARIABLE ST-N
       ELSE 2DROP THEN
     LOOP
     PAIRS-INIT #PAIRS @ 0 ?DO
-      ST-N @ 24 < IF I 3 * CELLS PAIRS + DUP @ OVER CELL+ @ ROT 2 CELLS + @ ST3 THEN
+      I 3 * CELLS PAIRS +
+      DUP @ OVER CELL+ @ OR 256 < ST-N @ 24 < AND IF   \ 784: an escaped primitive (256 + its selector) fits no byte: in the image alone
+        DUP @ OVER CELL+ @ ROT 2 CELLS + @ ST3 ELSE DROP THEN
     LOOP
   THEN
   G-TAG2 IF                                   \ the entries in codes, the escaped ones out

@@ -1573,7 +1573,9 @@ def emit(path):
             ops = [op(x)[0] for x in G['V8_FOLDLIST'] if x]
             data = bytes([len(ops)] + ops); assert len(data) <= 24, "fold table overflows"
         else:
-            pairs = sorted(G['SUPERS'].items(), key=lambda kv: kv[1]) if '--rtfuse' in ARGV else []
+            # Iteration 784: a pair with an escaped primitive cannot sit in the table - its entry held the ESC selector, another
+            # primitive's opcode: under escape=2 R> UM/MOD (selector 1) made of every R> EXIT a division. In the image alone.
+            pairs = sorted((kv for kv in G['SUPERS'].items() if not any(op(n)[1] for n in kv[0])), key=lambda kv: kv[1]) if '--rtfuse' in ARGV else []
             # A test then ?BRANCH, fused as the compiler compiles IF, UNTIL and
             # WHILE (forth/cv8-fuse.4, ?BRANCH,; Iteration 9) - first in the
             # table: code compiled at run time has no other way to them. A
