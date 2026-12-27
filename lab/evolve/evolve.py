@@ -1230,7 +1230,9 @@ def _build(g, d):
                 r = sh(CCV(g) + ccflags(g) + flags + [x for x in rt() if x.startswith(('-f', '-D', '-U'))] + jit[:4] + ['-c', '-o', o, os.path.join(ROOT, 'engine', c)])
                 if r.returncode: raise RuntimeError('died: engine did not compile' + why(r))
             jit = jit[:4] + objs
-        r = sh(CCV(g) + ccflags(g) + flags + lto + ['-o', eng, src] + jit + rt())
+        crt = rt()                                           # 786: with the C library (EVOLVE_LIBC, a profile) -fno-pie wants its link too - clang's default is PIE
+        if express(g).get('nopie') and '-no-pie' not in crt: crt = ['-no-pie'] + crt
+        r = sh(CCV(g) + ccflags(g) + flags + lto + ['-o', eng, src] + jit + crt)
         if r.returncode: raise RuntimeError('died: engine did not compile' + why(r))
     if not t2: compile_engine()      # under the tag, after the converter: its ranking is the engine's map
     opts = ['--v8', '--cpt', str(g['scale']), '--bytehdr', '--dataprims', '--fold', '--fold-set', folds, '--cv8-compiler']

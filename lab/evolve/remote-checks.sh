@@ -146,6 +146,7 @@ start)
             prebuiltarm) set -- "$@" --bundle "$H/bins.tar.gz" --arm ;; esac   # Iteration 570: clang's ARMv7 engines, built here
         (cd "$REPO" && python3 lab/evolve/xcheck.py --sample "$rep" "$H/designs.json" "$@") > "$H/sample.log" 2>&1 \
             || { note "$CHK" "FAILED - the sample (remote/$CHK/sample.log)"; continue; }
+        w=$(sed -n 's/^xcheck: WARNING - //p' "$H/sample.log" | head -n 1); [ -z "$w" ] || note "$CHK" "WARNING - $w (remote/$CHK/sample.log)"   # 786
         rm -rf "$REPO"/build/evolve/xcheck-b-* "$REPO/build/evolve/xcheck-bundle"
         cat > "$H/run.sh" << RUN
 #!/bin/sh

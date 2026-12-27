@@ -12,14 +12,16 @@ after. Refuses when a pack's design is missing from LIST, or a size differs (ano
 on a JIT engine without the guard gene at 8-byte cells, applied after seed 99's screen was listed. keep: the list's sizes
 stay, the laptop's printed beside them (chain A of seed 99: the 382 JIT candidates were not rebuilt, so the holders keep
 the list's frame); laptop: the laptop's sizes taken (chain B: every design of its list measured at master). Either way the
-packs must agree with each other (one build), and a JIT-free design's size must not move (step 2 moved no x86 byte)."""
+packs must agree with each other (one build), and a JIT-free design's size must not move (step 2 moved no x86 byte). all
+(786): laptop, with a JIT-free design's size free to move by up to 200 bytes too - 784's outerr, applied after the list's
+readings, moved every engine: +24 to +96 bytes, a fsys 3 one's -96."""
 import json, statistics, sys
 
 A = sys.argv[1:]; MODE = None
 if not A: sys.exit(__doc__)
 if A[:1] == ['--sizes']:
     MODE = A[1]; A = A[2:]
-    if MODE not in ('keep', 'laptop'): sys.exit('--sizes keep or laptop')
+    if MODE not in ('keep', 'laptop', 'all'): sys.exit('--sizes keep, laptop or all')
 lst, packs = A[0], A[1:]
 SK = ('bin', 'size', 'app', 'total')
 if not packs: sys.exit(__doc__)
@@ -45,7 +47,8 @@ for l in open(lst):
                 if any(x.get(k) != rs[0].get(k) for x in rs): sys.exit('%s: %s differs between packs - two builds' % (r['id'], k))
             moved = ['%s %s -> %s' % (k, r.get(k), rs[0].get(k)) for k in SK if r.get(k) is not None and r.get(k) != rs[0].get(k)]
             if moved and MODE is None: sys.exit('%s: %s here, in a pack - another build (--sizes keep or laptop, if meant)' % (r['id'], moved[0]))
-            if moved and not jitx(r): sys.exit('%s: a JIT-free design\'s size moved (%s) - another build' % (r['id'], moved[0]))
+            if moved and MODE == 'all' and abs((rs[0].get('total') or 0) - (r.get('total') or 0)) > 200: sys.exit('%s: %s - more than 200 bytes, another build' % (r['id'], moved[-1]))
+            if moved and MODE != 'all' and not jitx(r): sys.exit('%s: a JIT-free design\'s size moved (%s) - another build' % (r['id'], moved[0]))
             if moved and MODE == 'keep':
                 for k in SK:
                     if r.get(k) is not None: n[k] = r[k]

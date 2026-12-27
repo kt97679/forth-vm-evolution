@@ -42,18 +42,28 @@ for name, i in PAIRS:
         cc = [c for c in LOG if os.path.basename(c[0]) in CCS and '-o' in c and c[c.index('-o') + 1] == eng]
         if len(cc) != 1: sys.exit('export-designs: %s cell %d - %d compile commands for the engine' % (i, cell, len(cc)))
         cmd = cc[0]; k = cmd.index('-o')
-        dep = subprocess.run(cmd[:k] + cmd[k + 2:] + ['-MM'], cwd=b, capture_output=True, text=True)
-        if dep.returncode: sys.exit('export-designs: -MM failed for %s cell %d: %s' % (i, cell, dep.stderr[-300:]))
-        files = sorted({os.path.normpath(os.path.join(b, t)) for t in dep.stdout.replace('\\\n', ' ').split() if not t.endswith(':')})
+        # 786: clang's -flto with the JIT - the stencils compiled first, outside it (evolve.py, clto): the recipe's first lines
+        pre = [c for a in cmd if a.endswith('.o') for c in LOG if '-c' in c and '-o' in c and c[c.index('-o') + 1] == a]
+        if len(pre) != sum(a.endswith('.o') for a in cmd): sys.exit('export-designs: %s cell %s - an object without its command' % (i, cell))
+        files = set()
+        for c in [cmd] + pre:
+            q = c.index('-o')
+            dep = subprocess.run([a for a in c[:q] + c[q + 2:] if not a.endswith('.o')] + ['-MM'], cwd=b, capture_output=True, text=True)
+            if dep.returncode: sys.exit('export-designs: -MM failed for %s cell %s: %s' % (i, cell, dep.stderr[-300:]))
+            files |= {os.path.normpath(os.path.join(b, t)) for t in dep.stdout.replace('\\\n', ' ').split() if not t.endswith(':')}
+        files = sorted(files)
         sd = {8: 'src', 4: 'src32', 'libc': 'src'}[cell]                    # each width its own: their generated headers share names
         for f in files:
             t = os.path.join(d, sd, os.path.basename(f))
             if os.path.exists(t) and sha(t) != sha(f): sys.exit('export-designs: two files named %s for %s' % (os.path.basename(f), i))
             shutil.copy(f, t)
-        out = []
-        for j, a in enumerate(cmd):
+        tgt = {8: 'forth', 4: 'forth32', 'libc': 'forth-libc'}[cell]; outs = []
+        for cmd in pre + [cmd]:
+          out = []; outs.append(out)
+          for j, a in enumerate(cmd):
             if j == 0: out.append('$(CC)'); continue
-            if j == k + 1: out.append({8: 'forth', 4: 'forth32', 'libc': 'forth-libc'}[cell]); continue
+            if a == eng: out.append(tgt); continue
+            if a.endswith('.o') and a in [c[c.index('-o') + 1] for c in pre]: out.append(tgt + '-' + os.path.basename(a)); continue
             if j > 0 and cmd[j - 1] in ('-I', '-iquote', '-isystem') and os.path.isdir(a): out.append(sd); continue   # every input is in sd/
             if re.match(r'^-I/', a) and os.path.isdir(a[2:]): out.append('-I' + sd); continue
             m = re.match(r'^(-[A-Za-z][^/]*?)?(/.*)$', a)
@@ -64,8 +74,8 @@ for name, i in PAIRS:
                 out.append((m.group(1) or '') + sd + '/' + n); continue
             if '/' in a and os.path.isabs(a.split('=')[-1]): sys.exit('export-designs: %s - an absolute path left in %r' % (i, a))
             out.append(a)
-        srcs = [a for a in out if a.startswith(sd + '/')]
-        rules[cell] = (os.path.basename(cmd[0]), ' '.join(shlex.quote(a) if a != '$(CC)' else a for a in out), srcs, eng)
+        rules[cell] = (os.path.basename(cmd[0]), '\n\t'.join([' '.join(shlex.quote(a) if a != '$(CC)' else a for a in out) for out in outs]
+                       + (['rm -f ' + ' '.join(a for a in outs[-1] if a.endswith('.o'))] if pre else [])))
         if cell != 'libc': shutil.copy(img, os.path.join(d, 'image.img' if cell == 8 else 'image32.img'))
         elif sha(img) != sha(os.path.join(d, 'image.img')): sys.exit('export-designs: %s - the C-library build\'s image differs' % i)
         shutil.rmtree(b, ignore_errors=True)
@@ -79,10 +89,10 @@ for name, i in PAIRS:
           '# file exactly as measured (python3; the same loaded bytes, no section headers). Compiler and linker warnings',
           '# about attributes and an RWX segment are expected.',
           '', 'CC = %s' % cc8, 'SRC = %s' % ' '.join('src/' + s for s in srcall), 'SRC32 = %s' % ' '.join('src32/' + s for s in src32), '',
-          'all: forth', '', 'forth: $(SRC)', '\t' + rules[8][1], '', 'forth32: $(SRC32)', '\t' + rules[4][1].replace('$(CC)', '$(CC32)', 1), '', 'forth-libc: $(SRC)', '\t' + rules['libc'][1], '',
+          'all: forth', '', 'forth: $(SRC)', '\t' + rules[8][1], '', 'forth32: $(SRC32)', '\t' + rules[4][1].replace('$(CC)', '$(CC32)'), '', 'forth-libc: $(SRC)', '\t' + rules['libc'][1], '',
           'tight: forth', '\tpython3 elf_tight.py forth   # optional: the file exactly as measured - no section headers or symbols', '',
           'test: forth', '\tsh test.sh   # each engine built here runs its image: a definition, THROW and CATCH, 30,000 ABORTs', '',
-          'run: forth', '\t./forth image.img', '', 'clean:', '\trm -f forth forth32 forth-libc forth.tight', '', '.PHONY: all tight test run clean', '']
+          'run: forth', '\t./forth image.img', '', 'clean:', '\trm -f forth forth32 forth-libc forth.tight' + ' forth*-spn-*.o' * ('.o ' in rules[8][1]), '', '.PHONY: all tight test run clean', '']
     mk.insert(6, 'CC32 = %s' % rules[4][0])
     open(os.path.join(d, 'Makefile'), 'w').write('\n'.join(mk))
     # 774 (the owner: each design usable without forth-vm-evolution): its own copies of what its Makefile and its

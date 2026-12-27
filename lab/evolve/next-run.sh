@@ -342,6 +342,11 @@ if [ -z "${NEXT_RUN_DETACHED:-}" ]; then
     # about to go to the background, where sudo cannot ask: ask now, once, and leave
     # perf-hold.py to hold the setting while counters.py measures (perf-hold-start.sh).
     # A later step of the chain comes back here detached, with PERF_HOLD_START set.
+    # Iteration 786: a prebuiltarm line needs clang's ARMv7 builds here - without lld 784's chain left out 85 of its 100
+    # designs and said so in no step; refused before the chain exists
+    if [ -z "${NEXT_RUN_CHAIN:-}" ] && sed -n '/^[^#]/p' "$REMOTES_FILE" 2> /dev/null | grep -q ' prebuiltarm '; then
+        python3 lab/evolve/xcheck.py --arm-test || die "$REMOTES_FILE asks for ARM engines this laptop cannot build: install lld (Gentoo: llvm-core/lld) and start again"
+    fi
     # Iteration 314: the chain's directory made before anything is left behind it - perf-hold
     # watches it for the chain's end; the first detach is the one before the session file exists
     if [ -z "${NEXT_RUN_CHAIN:-}" ]; then

@@ -17,7 +17,7 @@
 # forth-vm-evolution-chain-*_tar.gz in /mnt/user-data/uploads. OUT=/tmp/followup, DEST=results - the rehearsal's another
 # (results/drafts/followup-rehearsal-615.sh: 611's readings made into an archive, every output against 611's). About a
 # minute, as the build user. A chain's measure-ids packs (713) go into the list first (lab/evolve/ids-records.py: C
-# rewritten; IDS_SIZES=keep or laptop when the list was made before a change that moved bytes on purpose - ids-records.py
+# rewritten; IDS_SIZES=keep, laptop or all when the list was made before a change that moved bytes on purpose - ids-records.py
 # --sizes, 750), and pool-sizes.py's findings into the summary. A chain paused and resumed (next-run.sh pause, 750) is one
 # chain and one archive: its pauses are listed in the summary. The judgment stays in the chat: the roles (the owner's trades - 611),
 # results/followup-roles-seedN.md, the package and designs/ when a role changes (pack-designs.py, export-designs.py).

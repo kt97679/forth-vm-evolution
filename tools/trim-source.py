@@ -18,6 +18,12 @@ D = os.path.abspath(sys.argv[1]); CHECK = '--check' in sys.argv
 DIRECTIVE = re.compile(r'\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b')
 
 
+class Cmd(list):
+    """a compile command, and the ones before it in its recipe: the objects it links (786, clang's -flto with the JIT)"""
+    pre = ()
+def cmd(argv, pre=()): c = Cmd(argv); c.pre = tuple(pre); return c
+
+
 def make_commands():
     """target -> its compile command, by make itself, for the targets the Makefile has"""
     mk = open(os.path.join(D, 'Makefile')).read(); out = {}
@@ -30,7 +36,9 @@ def make_commands():
         p = subprocess.run(['make', '-n', '-B', '-C', D, t] + a, capture_output=True, text=True)
         c = [l for l in p.stdout.split('\n') if ' -o %s ' % t in l]
         if len(c) != 1: sys.exit('trim-source: no one compile command for %s' % t)
-        out[t] = shlex.split(c[0])
+        o = [shlex.split(l) for l in p.stdout.split('\n') if ' -c ' in l and ' -o %s-' % t in l]
+        out[t] = cmd(shlex.split(c[0]), o)
+        if [a for a in out[t] if a.endswith('.o')] != [a[a.index('-o') + 1] for a in o]: sys.exit('trim-source: %s - an object without its command' % t)
     return out
 
 
@@ -69,12 +77,12 @@ def scan(lines):
 
 def compile_units(argv):
     """the command's C files, and its flags with the output and the files out"""
-    files = [a for a in argv[1:] if a.endswith('.c')]
+    files = [a for c in (argv, *getattr(argv, 'pre', ())) for a in c[1:] if a.endswith('.c')]
     skip, flags = False, []
     for a in argv[1:]:
         if skip: skip = False; continue
         if a == '-o': skip = True; continue
-        if a.endswith('.c') or a.startswith('-Wl,') or a.startswith('-l') or a in ('-static', '-no-pie', '-nostdlib'): continue
+        if a.endswith(('.c', '.o')) or a.startswith('-Wl,') or a.startswith('-l') or a in ('-static', '-no-pie', '-nostdlib'): continue
         flags.append(a)
     return files, flags
 
@@ -83,10 +91,11 @@ def second(argv):
     """the same command by the other compiler, or None: not one of x86's, not here, or it refuses the design's flags"""
     o = {'clang': 'gcc', 'cc': 'clang', 'gcc': 'clang'}.get(argv[0])
     if not o or '--target=arm-linux-gnueabihf' in argv or not shutil.which(o): return None
-    rest = [a for i, a in enumerate(argv) if i and a != '-mllvm' and argv[i - 1] != '-mllvm']    # 782: clang's own, DISPATCH's
+    own = lambda v: [a for i, a in enumerate(v) if i and a != '-mllvm' and v[i - 1] != '-mllvm' and not a.startswith('-Wl,-plugin-opt=')]    # 782: clang's own, DISPATCH's, out
+    rest = own(argv)
     flags = [a for a in compile_units(argv[:1] + rest)[1] if a.startswith(('-f', '-O', '-m', '-W')) or a == '--param' or a.startswith('max-')]
     p = subprocess.run([o] + flags + ['-x', 'c', '-c', '-o', os.devnull, '-'], input='int x;\n', capture_output=True, text=True)
-    return None if p.returncode else [o] + rest
+    return None if p.returncode else cmd([o] + rest, [[o] + own(c) for c in getattr(argv, 'pre', ())])
 
 
 def trim(f, srcdirs, cmds):
@@ -155,6 +164,7 @@ def build_all(root, cmds):
     """target -> the built file's bytes (section headers and symbols out, as elf_tight.py), or its error"""
     r = {}
     for t, argv in cmds.items():
+        for c in getattr(argv, 'pre', ()): subprocess.run(c, cwd=root, capture_output=True)
         o = os.path.join(root, 'out-' + t.replace(' ', '-')); a = [o if (argv[i - 1] == '-o') else x for i, x in enumerate(argv)]
         p = subprocess.run(a, cwd=root, capture_output=True, text=True)
         if p.returncode: r[t] = 'error: ' + p.stderr[-200:]; continue

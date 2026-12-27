@@ -20,6 +20,7 @@ Three modes, for next-run.sh's remote checks (results/drafts/runner-protocol.md)
       from results/candidates-*.md too, and a paired check (--from) takes its pair's asked designs; 740: and
       results/relf-designs-*.md, the roles' records - the holders.
 
+  xcheck.py --arm-test    (786) exit 0 if this machine's clang and lld build for ARMv7
   xcheck.py DESIGNS.json OUT.json [--rounds N] [--until EPOCH]
       on the host, in a clone at the same commit, its stages built: the host's
       environment; hand-made s6 built and alive; then each design - itself here only if
@@ -135,6 +136,21 @@ if '--report' in ARGS:
               'than its fastest: %d%s.' % (len(rj), len(am), (' (%s)' % ', '.join(am)) if am else '', len(ab), (' (%s)' % ', '.join(ab)) if ab else ''))
     sys.exit(0)
 
+def cross_why():
+    """Iteration 786: '' if this machine's clang builds and links a program for ARMv7 as evolve.py's cross builds do, else
+    the first error. 784's laptop had no lld: 85 of the 100 designs asked for were left out, said only in sample.log."""
+    import tempfile
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); av, sys.argv = sys.argv, [sys.argv[0]]
+    try: import evolve as E
+    finally: sys.argv = av
+    with tempfile.TemporaryDirectory() as t:
+        c = os.path.join(t, 'a.c'); open(c, 'w').write('void _start(void) { for (;;) ; }\n')
+        try: r = subprocess.run(E.ARM_CROSS_CC + ['-nostdlib', '-static', '-o', os.path.join(t, 'a'), c], capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.TimeoutExpired) as ex: return str(ex)[:200]
+    return '' if r.returncode == 0 else ((r.stderr or r.stdout).strip().split('\n') or ['?'])[0][:200] or 'exit %d' % r.returncode
+if '--arm-test' in ARGS:                                               # next-run.sh, before a chain with a prebuiltarm line
+    why = cross_why(); print('xcheck: ARMv7 cross builds %s' % ('work here' if not why else 'do not work here - ' + why)); sys.exit(1 if why else 0)
+
 # ---- --sample: the designs to measure elsewhere, picked on the laptop ----
 if '--sample' in ARGS:
     src = opt('--sample'); n = int(opt('--n', '24')); nojit = opt('--no-jit', flag=True); gcc = opt('--gcc-only', flag=True); bundle = opt('--bundle')
@@ -159,6 +175,7 @@ if '--sample' in ARGS:
     cell4 = opt('--cell', '8') == '4'
     arm = opt('--arm', flag=True)                                     # Iteration 570: see the docstring
     if arm and not (cell4 and bundle): sys.exit('xcheck: --arm is a prebuilt sample at 4-byte cells: --cell 4 --bundle FILE')
+    if arm and cross_why(): sys.exit('xcheck: this machine cannot build for ARMv7 - %s (lld missing?)' % cross_why())   # 786
     # Iteration 335: --ids FILE - exactly another check's designs (its designs.json), at this width:
     # the same designs at 64 bits and at 32 on one host, the width alone (seed 55's two samples
     # shared 8 designs, nearly all slow)
@@ -296,6 +313,8 @@ if '--sample' in ARGS:
         print('xcheck: %d of %d asked for by id (--also, Iteration 428)' % (len(asked), len(also)), flush=True)
     json.dump([dict({'id': i, 'genome': gen[i], 'expressed': norm(e), 'speed': sp, 'total': tot}, **({'rejected': True} if i in rejected else {}), **({'asked': True} if i in asked else {}), **({'jitoff': True} if i in twin else {})) for i, sp, tot, e in pick], open(out, 'w'), indent=1)
     if rejected: print('xcheck: %d of them rejected by the laptop\'s selection (Iteration 377)' % len(rejected), flush=True)
+    if also and len(asked) < 0.9 * len(also):                              # 786: said where the chain's steps are read (remote-checks.sh)
+        print('xcheck: WARNING - %d of the %d designs asked for by id are left out (their lines above say why)' % (len(also) - len(asked), len(also)), flush=True)
     print('xcheck: %d designs sampled from %d eligible (%s%s%s) into %s' % (len(pick), len(ok), 'no JIT ' if nojit else '', 'GCC only' if gcc else '', ', at 4-byte cells, each alive so' if cell4 else '', out))
     if arm: print('xcheck: %d of them cross-built for ARMv7 here (clang), %d for the host to build (GCC)' % (len(armb), len(pick) - len(armb)), flush=True)
     if bundle:

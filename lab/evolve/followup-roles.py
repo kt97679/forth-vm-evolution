@@ -31,6 +31,8 @@ the class; the six portable roles then over the JIT-free designs alone (a record
 the mark - 713, new-roles-705.py's list - the JIT expressed), a
 design missing a class kept in the classes it has; a screened design (why: flagged by the screen) a portable role's
 candidate as the run's are. Rehearsed: results/drafts/jit-rehearsal-622.py.
+--x86 (Iteration 786): the two x86 classes alone, where the Tegra's line did not measure the holders - the mean is of the two, "ARMv7"
+is left out of every rule and the roles arm and smallarm are not judged.
 611's run again: followup-roles.py results/followup-seed87.md results/chain-followup87 --handoff results/handoff-relf-601.md
   --predictions 610 --roles fastest=690981ca5b,arm=690981ca5b,knee=c2ef9488ff,smallarm=22420b3b61,memory=fb0d57c8a2,smallest=cea114f47e"""
 import glob, io, json, math, os, re, statistics, sys
@@ -51,6 +53,9 @@ LAPKEY = {'laptop64': 'idle', 'laptop32': 'idle32', 'laptop64-loaded': 'loaded',
 PARTS = {'x86-64': ('laptop64', 'dream64'), 'x86-32': ('laptop32', 'dream32'), 'ARMv7': ('rage',)}
 # The owner, Iteration 708: memory 8 KB (4 until then) - one page is a design's own noise (seed 95's 374 front designs
 # read again in seed 96: 36 % one page off, 4 % two), and the evolver ties within 8 (MEM_TOL, 77), the stopping rule too (702)
+X86 = '--x86' in a
+if X86:
+    del PARTS['ARMv7']; R = {k: v for k, v in R.items() if k not in ('arm', 'smallarm')}
 T, B, M = 0.02, 0.01, 8                      # speed 2%, binary + image 1%, memory 8 KB
 gm = lambda v: math.exp(sum(math.log(t) for t in v) / len(v))
 pct = lambda x: '%+.2f%%' % ((math.exp(x) - 1) * 100)
@@ -155,7 +160,7 @@ def cdiff(k, a, b):
 
 def mdiff(a, b):
     ds = [cdiff(k, a, b) for k in PARTS]
-    return sum(x[0] for x in ds) / 3, math.sqrt(sum(x[1] ** 2 for x in ds)) / 3
+    return sum(x[0] for x in ds) / len(ds), math.sqrt(sum(x[1] ** 2 for x in ds)) / len(ds)
 
 
 run = lambda i: str(C[i].get('why', '')).startswith(('the run', 'the check'))   # 641: the final check's never-measured, candidates as a run's
@@ -278,7 +283,7 @@ g = {}
 for i in D:
     k = (C[i]['genome']['factor'], C[i]['genome']['compiler'])
     g.setdefault(k, []).append((P['dream32'][i] / P['laptop32'][i], P['dream64'][i] / P['laptop64'][i],
-                                P['rage'][i] / P['laptop32'][i]))
+                                P['rage'][i] / P['laptop32'][i] if i in P.get('rage', {}) else math.nan))
 for k in sorted(g):
     print('  factor %d, compiler %d: %2d designs, %.3f %.3f %.3f' % (k + (len(g[k]),) + tuple(
         statistics.median(x[j] for x in g[k]) for j in range(3))))
