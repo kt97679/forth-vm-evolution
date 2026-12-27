@@ -11,7 +11,8 @@
 \ (EMIT, TYPE, KEY, ACCEPT, REFILL, INCLUDE-FILE) are rebound to these by the
 \ converter. NIP and TUCK written out: the cell system has neither.
 
-: WRITE ( c-addr u --- )  1 FS-WRITE DROP ;      \ stdout, all of it
+: WRITE ( c-addr u --- )                         \ stdout, all of it - or the run ends, said (t_flush's words; Iteration 783)
+  1 FS-WRITE 0= IF S" relf: cannot write output" 2 WRITE-LINE 74 60 FS1 THEN ;
 : BYE ( --- )  0 60 FS1 ;                        \ exit(2); SYSCALL flushes first
 
 VARIABLE FS-P                                    \ the buffer being read into

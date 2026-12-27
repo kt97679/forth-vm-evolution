@@ -1934,6 +1934,7 @@ ONLY FORTH ALSO TRANSIENT DEFINITIONS FORTH
 
 FORWARD (DO)
 FORWARD (LOOP)
+FORWARD (S")
 FORWARD (.")
 FORWARD (ABORT")
 FORWARD (POSTPONE)
@@ -1954,6 +1955,7 @@ FORWARD (POSTPONE)
 : LOOP ( j --- | j-skip j -2 --- )
   DUP -2 = IF DROP [ TRANSIENT ] LOOP-OP [ FORTH ] >RESOLVE EXIT THEN [ TRANSIENT ] LOOP-OP [ FORTH ] ;
 : ." [ TRANSIENT ] (.") [ FORTH ] 34 PARSE STR+ ;
+: S" [ TRANSIENT ] (S") [ FORTH ] 34 PARSE STR+ ;   \ Iteration 783: an overlay's, in a definition (file-sysc3.4)
 : ABORT" ( "ccc<quote>" --- )
 \ (ABORT") and its string. Under the gene abortif (GUARD-ABORT?) the
 \ translator's guard_aborts: ?BRANCH past the string and -1 before the

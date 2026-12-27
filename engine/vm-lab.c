@@ -1443,9 +1443,15 @@ NOINLINE_IO static int t_fgetc(int fd) {
     return f->b[f->pos++];
 }
 
+#if FSYS >= 3
+static void t_flush(void) { }          /* its WRITE has no buffer (forth/file-sysc3.4) */
+#else
 NOINLINE_IO static void t_flush(void) {
-    if (t_olen) { full_write(1, t_obuf, (size_t)t_olen); t_olen = 0; }
+    int n = t_olen;                    /* emptied first: guard_trap may flush again */
+    t_olen = 0;                        /* Iteration 783 (the owner): what cannot be written - a full disk - ends the run, */
+    if (full_write(1, t_obuf, n) < 0) { write_str(2, "relf: cannot write output\n"); _exit(74); }   /* said; it was lost, the status 0 */
 }
+#endif
 
 /*  WRITE and READ - primitives 30 and 31, where EMIT and KEY were; the
  *  kernel builds EMIT, KEY and TYPE on them in Forth. The same buffers as
