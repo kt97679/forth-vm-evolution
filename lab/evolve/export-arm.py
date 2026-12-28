@@ -55,7 +55,7 @@ def lab_class(d):
     """(clang, jit) as the lab's x86-64 export made the design: its Makefile's `CC =`, src/jit.c in its SRC (Iteration 652)."""
     t = open(os.path.join(d, 'Makefile')).read(); m = re.search(r'^CC = (\S+)', t, re.M)
     if not m: sys.exit('export-arm: %s - no `CC =` in its Makefile' % d)
-    return m.group(1) == 'clang', bool(re.search(r'^SRC = .*\bsrc/jit\.c\b', t, re.M))
+    return m.group(1) == 'clang', bool(re.search(r'^SRC = .*\bsrc/jit(gen)?\.c\b', t, re.M))
 made, bad = [], 0
 for name, i in PAIRS:
     d = os.path.join(OUT, name); sd = os.path.join(d, 'srcarm')

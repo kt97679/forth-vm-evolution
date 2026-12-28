@@ -594,10 +594,16 @@ static uint32_t jit_ksig(UNS64 w) {
 }
 static uint32_t *jit_kslot(UNS64 w) {
     unsigned h = (unsigned)((w * 0x9E3779B97F4A7C15ULL) >> 56), n;
-    uint32_t sg = jit_ksig(w);
+    uint32_t sg = jit_ksig(w); int made = 0;
+#if JITDOES
+    /* Iteration 789: a DOES> child's bytes say where its DOES> code is, not what it is: after MARKER, the source changed and
+       loaded again, a child stood where the old one had and ran the old one's code. The top bit of the call DOES> lays (the
+       engine masks it) says a child is new: cleared here, once it is in the table. */
+    if (JIT_DODOES >= 0 && BYTE(w) == (UNS8)JIT_DODOES && BYTE(w + 1) & 0x80) { BYTE(w + 1) &= 0x7F; made = 1; }
+#endif
     for (n = 0; n < JIT_KN; n++, h = (h + 1) % JIT_KN) {
         if (jit_k[h].w == w) {
-            if (jit_k[h].sig != sg && jit_k[h].f != 1) { jit_k[h].sig = sg; jit_k[h].f = 0x80000000u; }   /* 515: another word now */
+            if ((jit_k[h].sig != sg || made) && jit_k[h].f != 1) { jit_k[h].sig = sg; jit_k[h].f = 0x80000000u; }   /* 515: another word now */
             return &jit_k[h].f;
         }
         if (!jit_k[h].w) { jit_k[h].w = w; jit_k[h].sig = sg; jit_k[h].f = 0x80000000u; return &jit_k[h].f; }
@@ -734,7 +740,7 @@ __attribute__((force_align_arg_pointer)) static spn_st jit_exec(cell *sp, cell t
     else if (BYTE(w) != JIT_DOVAR) { uint32_t *k = jit_kslot(w);
         if (k) { if (*k & 0x80000000u) { *k = 1; *k = jit_body(w, w, 0, 0); } f = *k; } }
     if (f > 1) {                        /* 481: native - this site's cache remembers it */
-        ic[1] = 0; ic[0] = xt; ic[2] = (cell)jit_ld32(w + 1); ic[1] = (cell)(uintptr_t)(jit_mem + f);
+        ic[1] = 0; ic[0] = xt; memcpy(&ic[2], (const void *)(uintptr_t)(w + 1), sizeof ic[2]); ic[1] = (cell)(uintptr_t)(jit_mem + f);
         return ((spn_st (SPN_CC *)(cell *, cell))(void *)(jit_mem + f))(sp, tos);
     }
 #if JITLOG

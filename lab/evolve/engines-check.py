@@ -82,6 +82,16 @@ VARIANTS = [                                     # (name, genes set on s6, genes
     ('the JIT, jitdead without jitx', dict(JIT, jitx=0, jitloop=0, jitinl=0, jitdead=1), ['jit', 'jitdead']),
     ('the JIT, jitdead with jitexec, jitmul, jitcfa, jitimg', dict(JIT, jitdead=1, jitexec=1, jitmul=1, jitcfa=1, jitimg=1), ['jitdead', 'jitexec', 'jitimg']),
     ('the JIT, jitdead on the wide tag', dict(JIT, jitdead=1, t2wide=1, jitexec=1, jitmul=1), ['jitdead', 't2wide']),
+    # Iteration 789: the JIT that makes its code (engine/jitgen.c) - in each coding it reads, with each table gene, and as one with
+    # the engine under -flto, where the assembly's names must live
+    ('the JIT, jitgen', dict(JIT, jitgen=1), ['jit', 'jitgen']),
+    ('the JIT, jitgen on the wide tag', dict(JIT, jitgen=1, t2wide=1, jitimg=1), ['jitgen', 't2wide', 'jitimg']),
+    ('the JIT, jitgen, varslot 0', dict(JIT, jitgen=1, varslot=0), ['jitgen']),
+    ('the JIT, jitgen with opbody and factor', dict(JIT, jitgen=1, factor=3, ops10=['2@', '2!'], opbody=1), ['jitgen', 'opbody', 'factor']),
+    ('the JIT, jitgen, the engine -O3', dict(JIT, jitgen=1, opt='O3'), ['jitgen']),
+    ('the JIT, jitgen with link-time optimisation', dict(JIT, jitgen=1, lto=1), ['jitgen', 'lto']),
+    ('clang, the JIT, jitgen', dict(JIT, jitgen=1, compiler=1), ['compiler', 'jitgen']),
+    ('clang, the JIT, jitgen, -flto', dict(JIT, jitgen=1, compiler=1, clto=1), ['compiler', 'jitgen', 'clto']),
     ('the JIT, a 2-cell stack cache', dict(JIT, jitk=2), ['jit', 'jitk']),      # Iteration 259
     ('the JIT, a 3-cell stack cache', dict(JIT, jitk=3), ['jit', 'jitk']),
     ('link-time optimisation', dict(lto=1), ['lto']),                           # Iteration 260

@@ -41,7 +41,7 @@ for n in $NAMES; do
         if ( cd "$D" && make -s forth forth32 test CC=$O CC32=$O ) >> "$L" 2>&1; then did="$did by-$O-too"; else bad="$bad; make CC=$O FAILED ($(tail -n 1 "$L" | cut -c1-60))"; fi
         ( cd "$D" && make -s clean ) > /dev/null 2>&1
     fi
-    if [ ! -f "$D/src/jit.c" ] && command -v aarch64-linux-gnu-gcc > /dev/null && command -v qemu-aarch64 > /dev/null; then
+    if [ ! -f "$D/src/jit.c" ] && [ ! -f "$D/src/jitgen.c" ] && command -v aarch64-linux-gnu-gcc > /dev/null && command -v qemu-aarch64 > /dev/null; then
         # 776: "any host" had never been tried - the C did not compile on one: the C library's build for 64-bit ARM, run
         if ( cd "$D" && rm -f forth-libc && make -s forth-libc CC='aarch64-linux-gnu-gcc -static' ) >> "$L" 2>&1; then
             o=$(cd "$D" && printf ': SQ DUP * ; 7 SQ .\nS" /dev/null" 2 OPEN-FILE . DROP 9 ALLOCATE . FREE .\nBYE\n' | timeout 60 qemu-aarch64 ./forth-libc image.img 2>&1 | tr -d '\r' | tr '\n' ' ')

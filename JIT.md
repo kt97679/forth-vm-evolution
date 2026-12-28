@@ -159,3 +159,22 @@ sieve's. Inlining short words at run time frees nothing for the JIT.
    stencils already run there; the patcher's ARM forms and an icache
    flush), the proofs as for the tag (all engine forms, past 4 MB).
 3. A laptop run.
+
+## The second JIT: the code made, not copied (Iterations 788-789)
+
+`engine/jitgen.c`, the gene `jitgen`. The idea is relf's (its `forth/jit.4`, Iteration 1018 there): not to copy what a C compiler
+made of each operation, but to make machine code for the word, x86-64 and x86-32. It reads bytecode as `jit.c` does, through the
+same table (`vm-jit-ops.h`), and keeps the same promises: a word is translated at its first call, whole or not at all, and an
+image without the JIT runs the same. What it can do that stencils cannot: hold the top of the stack in registers across
+operations (five items, two at 32 bits), a loop's index in one, a comparison in the flags for the branch after it, a number or an
+address inside the instruction that uses it; lay short words in place of their calls.
+
+One file of about 650 lines for the 1,750 of `jit.c`, `spn-stencils.c` and `spn-markers.c`; no compiler's output is read, so its code does not
+depend on the compiler's version. It holds every table gene at 1 and knows nothing of `jitfuse`, `jittail`, `jitrp`, `jitret`,
+`jitk`, `jitfew`, `jitdead`, `jitos`. Its limits: the engine linked below 2 GB (static, or `-no-pie`), and the dictionary there too, so
+that an address is an operand; x86 only. The stencils' JIT stays: its engine is 6 KB smaller, small-jit's.
+
+**What a translation may remember** (789). A word without the JIT's header - a constant, a `DOES>` child - is remembered by its
+address and its bytes, since `MARKER` may put another in its place. A child's bytes name its `DOES>` code by address alone: after
+`MARKER` and changed source, a new child at the old one's place ran the old code, in both JITs. The top bit of the call `DOES>` lays,
+which the interpreter masks off, now says that a child is new; the translator clears it. `tests/jit/jit-marker.fth` has the cases.

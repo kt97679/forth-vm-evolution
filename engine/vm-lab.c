@@ -95,6 +95,9 @@ static long sysc_i386(long n)
 #endif
 #include <unistd.h>
 #include <sys/mman.h>
+#ifndef JITGEN
+#define JITGEN 0         /* Iteration 789: 1, the JIT that makes its code (jitgen.c) */
+#endif
 #ifndef MAP_32BIT
 #define MAP_32BIT 0      /* Iteration 329: x86's alone - on a 32-bit ARM host every address is below 4 GB anyway */
 #endif
@@ -475,6 +478,18 @@ static inline UNS64 bf_walk(UNS64 a, UNS64 nb) {    /* THREAD-FIND: the nfa whos
  *  at -O2; -Os takes 400-800 bytes off a JIT engine (results/price-stencils-
  *  bloom.md). The stencils it copies are compiled apart (spn-stencils.c),
  *  untouched; translation speed is the trade evolution weighs.  */
+#if JITGEN              /* Iteration 789, the gene jitgen: the translator makes the code itself - always compiled for size */
+#if defined(__clang__)
+#pragma clang attribute push (__attribute__((minsize)), apply_to = function)
+#include "jitgen.c"
+#pragma clang attribute pop
+#else
+#pragma GCC push_options
+#pragma GCC optimize ("Os")
+#include "jitgen.c"
+#pragma GCC pop_options
+#endif
+#else
 #if JITOS
 #pragma GCC push_options
 #pragma GCC optimize ("Os")
@@ -482,6 +497,7 @@ static inline UNS64 bf_walk(UNS64 a, UNS64 nb) {    /* THREAD-FIND: the nfa whos
 #include "jit.c"        /* JIT.md (Iteration 80): SPN's stencils, read, copied and patched */
 #if JITOS
 #pragma GCC pop_options
+#endif
 #endif
 #endif
 
@@ -542,7 +558,7 @@ static inline UNS64 bf_walk(UNS64 a, UNS64 nb) {    /* THREAD-FIND: the nfa whos
  * constants change (x86: no byte; 32-bit ARM: +4, the end is no longer one immediate - results/drafts/data-layout2-738.txt). */
 #define STK_PAD 1024
 static UNS8 stackmem[RSTACK_BYTES + STK_PAD + DSTACK_BYTES] __attribute__((aligned(PAGE)));   /* the stacks' own chunk */
-static UNS8 *mem;                                                  /* the dictionary: mmap'd at load */
+static UNS8 *mem;                                                  /* the dictionary: mmap'd at load - below 2 GB with jitgen (789): an address is then an operand of its code */
 #define STK_END ((UNS64)(uintptr_t)stackmem + RSTACK_BYTES + STK_PAD + DSTACK_BYTES)
 #else
 #if GUARD
@@ -1093,7 +1109,7 @@ static void load_image(const char *name) {
 #endif
 #if STACKSEP
     mem = (UNS8 *)mmap(NULL, MEMMAX, PROT_READ | PROT_WRITE,
-                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | (CELL_BYTES == 4 ? MAP_32BIT : 0), -1, 0);
+                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | (CELL_BYTES == 4 || JITGEN ? MAP_32BIT : 0), -1, 0);
     if (mem == (UNS8 *)MAP_FAILED) { write_str(2, "no room for the dictionary\n"); _exit(1); }
 #endif
     base = (UNS8*)(((UNS64)(uintptr_t)mem + CELL_BYTES - 1)
@@ -1576,7 +1592,11 @@ static void jit_unwind(UNS64 rp, UNS64 dsp, UNS64 ip) {
 }
 #define JIT_PAST(rp_) (jit_lv && (UNS64)(rp_) > jit_lv->rp)
 #endif
+#if JITGEN
+HELPER spn_st jit_leave(cell *sp, cell tos) {
+#else
 static spn_st SPN_CC jit_leave(cell *sp, cell tos) {
+#endif
     jit_lsp = sp; jit_ltos = tos;
 #if JITMUL
     {   /* 672: the interpreter whose sentinel this was: the innermost one, unless rp moved past its sentinel */

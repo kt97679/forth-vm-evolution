@@ -214,6 +214,12 @@ gene('knumber', needs=lambda g, e: klookup_on(g))
 ALIGNV = (None, '32:11', '32', '64')   # 32:11 - aligned where it costs at most 10 bytes (GCC's n:m)
 gene('alignhot', values=range(len(ALIGNV)), show=lambda v: 'alignhot=%s' % ALIGNV[v],
      needs=lambda g, e: not e.get('compiler') and not e.get('align1') and not e.get('alignfn'))
+# Iteration 789: the JIT's translator makes the machine code itself (engine/jitgen.c, relf's idea: results/relf-audit-788.md)
+# in the place of jit.c's copied stencils. It reads the operations of every table gene, so canon() holds those at 1; what
+# shapes stencils, or the header it has one form of, means nothing to it - held at 0, out of the design's identity.
+gene('jitgen', needs=lambda g, e: jit_on(g))
+JITGEN1 = ('jitx', 'jitloop', 'jitinl', 'jitmul', 'jitdoes', 'jitexec', 'jitcfa', 'jitvar')
+JITGEN0 = ('jitos', 'jitfuse', 'jittail', 'jitrp', 'jitret', 'jitk', 'jitfew', 'jitdead')
 gene('jitret', needs=lambda g, e: jit_on(g))   # Iteration 404: EXIT as pop and jmp, not ret - the return predictor's depth (jit.c)
 gene('jitvar', needs=lambda g, e: jit_on(g))   # Iteration 342: vf and vs (getstatic, putstatic) given the JIT
 gene('jitfew', values=range(2), needs=lambda g, e: jit_on(g))    # Iteration 713: the translator's arrays 128 operations long first, 1,024 only for a longer word - their pages (results/drafts/early-computers-713.md)
@@ -684,6 +690,7 @@ def canon(g):
             and not (g.get('tag2') and g.get('bytehdr')) and not rtiplus_on(g)): g['rtimm'] = 0   # Iteration 643: rtimm_lean retired
     if g['rtloop'] > 1: g['rtloop'] = 1        # Iteration 595: rtloop 2 retired (no design on the pooled front, the shortlist or the final set) - its words named
     g['opcall'] = list(g['opcall'] or [])      # Iteration 121: a list gene, [] when off
+    if g['jit'] and g['jitgen']: g.update(dict.fromkeys(JITGEN1, 1), **dict.fromkeys(JITGEN0, 0))   # 789
     if g['bytehdr']: g['scale'] = 0   # byte headers never convert with scaled targets: lethal, so not tried
     return g
 def express(g):
@@ -1164,6 +1171,7 @@ def _build(g, d):
     if jit_on(g): flags.append('-DX_JIT=1')
     if jit_on(g) and express(g).get('jitrp'):        # Iteration 494, the gene jitrp: the return-stack pointer in a register
         flags += ['-DJITRP=1', '-DJITRP_REG="%s"' % {2: 'rbx', 3: 'r13'}.get(g.get('regpin') or 0, 'r15')]   # clear of regpin's
+    if jit_on(g) and g.get('jitgen'): flags.append('-DJITGEN=1')   # Iteration 789: engine/jitgen.c
     if jit_on(g) and express(g).get('jitvar'): flags.append('-DJITVAR=1')   # Iteration 342: the slot operand's decoding
     if jit_on(g) and os.environ.get('EVOLVE_JITLOG'): flags.append('-DJITLOG=1')   # Iteration 340: jitleft.py --why's build only
     if express(g).get('bfind'): flags.append('-DBFIND=1')   # Iteration 316: THREAD-FIND's and (FIND)'s walk branch-light
@@ -1218,12 +1226,13 @@ def _build(g, d):
     def compile_engine():
         jit = ['-I', os.path.dirname(src), '-I', os.path.join(ROOT, 'engine'), os.path.join(ROOT, 'engine', 'spn-stencils.c'),
                os.path.join(ROOT, 'engine', 'spn-markers.c')] if jit_on(g) else []   # Iteration 80: the stencils
+        if jit_on(g) and g.get('jitgen'): jit = jit[:4]                      # Iteration 789: no stencils
         if jit_on(g) and express(g).get('jitk') and not w32():   # Iteration 259: the stack cache's stencils, beside vm.c (461: x86-64's registers)
             if sh(['python3', os.path.join(ROOT, 'tools', 'gen-jitk.py'), str(express(g)['jitk']), os.path.dirname(src)]).returncode:
                 raise RuntimeError('died: stack-cache generation')
         lto = ['-flto'] if express(g).get('lto') or express(g).get('clto') else []    # Iteration 260: the engine and its runtime as one
         if express(g).get('clto') and not express(g).get('cfewjmp') and taildup(['clang']): lto += ['-Wl,-plugin-opt=' + o for o in TAILDUP]    # 782: at the link
-        if lto and jit:                                      # the stencils outside it: the JIT reads their code as compiled
+        if lto and jit[4:]:                                  # the stencils outside it: the JIT reads their code as compiled
             objs = []
             for c in ('spn-stencils.c', 'spn-markers.c'):
                 o = os.path.join(d, c[:-2] + '.o'); objs.append(o)
@@ -1231,7 +1240,7 @@ def _build(g, d):
                 if r.returncode: raise RuntimeError('died: engine did not compile' + why(r))
             jit = jit[:4] + objs
         crt = rt()                                           # 786: with the C library (EVOLVE_LIBC, a profile) -fno-pie wants its link too - clang's default is PIE
-        if express(g).get('nopie') and '-no-pie' not in crt: crt = ['-no-pie'] + crt
+        if (express(g).get('nopie') or express(g).get('jitgen')) and '-no-pie' not in crt: crt = ['-no-pie'] + crt
         r = sh(CCV(g) + ccflags(g) + flags + lto + ['-o', eng, src] + jit + crt)
         if r.returncode: raise RuntimeError('died: engine did not compile' + why(r))
     if not t2: compile_engine()      # under the tag, after the converter: its ranking is the engine's map

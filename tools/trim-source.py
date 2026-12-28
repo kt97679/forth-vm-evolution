@@ -114,7 +114,7 @@ def trim(f, srcdirs, cmds):
             W = os.path.join(T, t); shutil.copytree(os.path.join(D, sd), os.path.join(W, sd))
             with open(os.path.join(W, sd, f), 'w') as o:
                 for n, l in enumerate(lines): o.write(l + at.get(n, ''))
-            for other in ((False, True) if t.startswith('forth-libc') and 'jit.c' not in os.listdir(os.path.join(W, sd)) else (False,)):
+            for other in ((False, True) if t.startswith('forth-libc') and not is_jit(os.path.join(W, sd)) else (False,)):
                 here = [set() for _ in groups]; hit = False
                 for c in files:
                     if other:       # another 64-bit host: the system's headers read as this one's, then x86's macros undefined
@@ -156,7 +156,7 @@ OTHER = 'aarch64-linux-gnu-gcc'      # another host's build compared too, where 
 
 def with_other(cmds):
     cmds = dict(cmds, **{'%s by %s' % (t, s[0]): s for t, s in ((t, second(c)) for t, c in cmds.items()) if s})
-    if 'forth-libc' not in cmds or not shutil.which(OTHER) or os.path.exists(os.path.join(D, 'src', 'jit.c')): return cmds
+    if 'forth-libc' not in cmds or not shutil.which(OTHER) or is_jit(os.path.join(D, 'src')): return cmds
     return dict(cmds, **{'forth-libc on ARM64': [OTHER] + cmds['forth-libc'][1:]})
 
 
@@ -186,13 +186,14 @@ HEAD = """/*
  */
 """
 
+def is_jit(d): return next((f for f in ('jitgen.c', 'jit.c') if os.path.exists(os.path.join(d, f))), None)   # 789: which
 def new_head(s, jit):
     """vm.c's opening comments (up to the first line of code) replaced"""
     if s.startswith('/*\n *  vm.c - the engine of'): return s
     s = re.sub(r'^#define TR_TOP3 .*\n', '', s)            # the tracer's (PROFILE builds), before the comment in a cached-top engine
     m = re.match(r'(?:\s*/\*(?:[^*]|\*(?!/))*\*/)+\s*\n', s)
     if not m or 'GNU General Public License' not in m.group(0): sys.exit('trim-source: vm.c does not open with the comment expected')
-    return HEAD % (' and a JIT compiler, jit.c' if jit else '') + '\n' + s[m.end():]
+    return HEAD % (' and a JIT compiler, ' + jit if jit else '') + '\n' + s[m.end():]
 
 
 cmds = make_commands()
@@ -203,7 +204,7 @@ for f in names:
     same = [s for s in srcdirs if os.path.exists(os.path.join(D, s, f))]
     if len({open(os.path.join(D, s, f)).read() for s in same}) == 1:
         t = trim(f, same, cmds)
-        if f == 'vm.c': t = new_head(t, os.path.exists(os.path.join(D, 'src', 'jit.c')))
+        if f == 'vm.c': t = new_head(t, is_jit(os.path.join(D, 'src')))
         new[f] = (same, t)
 extra = [s for s in srcdirs if s != 'src']
 rd = lambda *p: open(os.path.join(D, *p), 'rb').read()

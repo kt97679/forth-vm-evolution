@@ -25,7 +25,7 @@ for n in NAMES:
                  '  Without: `make FLAGS=`.']
     if '\nDISPATCH = ' in mk: L += ['- Built by clang 19, 22 or 23 it is given two LLVM options (`DISPATCH` in the Makefile), without which those',
                                     '  versions share one dispatch jump among many instructions and the engine runs up to 1.8 times slower.']
-    jit = os.path.exists(os.path.join(d, 'src', 'jit.c'))
+    jit = any(os.path.exists(os.path.join(d, 'src', f)) for f in ('jit.c', 'jitgen.c'))   # 789
     if has('forth-libc'):
         L.append('- `make forth-libc` - the same design with the C library%s.'
                  % (' (x86 Linux still: its JIT writes x86 code); `./forth-libc image.img`' if jit else ': another CPU, little-endian, 8-byte'

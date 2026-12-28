@@ -105,6 +105,7 @@ do not show. x86-64 only.
                     UPSTREAM (GPLv2 only, see LICENCE.md); tools/update-relf.sh
     engine/         the C engines: relf.c, pack4/pack8, vm-lab.c; for SPN,
                     spn.c and spn-cv8.c, the stencils in spn-stencils.c
+                    (jit.c copies them; jitgen.c makes its code - JIT.md)
     forth/          the Forth sources: kernel, cross-compiler, overlays
     tools/          build, test and measurement scripts
     bench/          the workloads and the shared measurement library

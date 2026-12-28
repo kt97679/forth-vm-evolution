@@ -314,14 +314,15 @@ S(st_aligned) { GO(sp, (cell)(((ucell)tos + sizeof(cell) - 1) & ~(ucell)(sizeof(
 #if defined(SPN_EX_VALUE)
 /* Iteration 481: an inline cache - this call site's own three cells (the literal hole): the token last seen, its
    native code, and the four bytes after the token as they were then, so a word re-made at the same address misses */
+/* 789: a cell after the token's first byte, not four bytes - a CONSTANT's whole literal: MARKER, and another at its place */
 S(st_execute) { cell *ic_ = (cell *)IMM();
-                if (ic_[0] == tos && ic_[1] && (uint32_t)ic_[2] == *(const uint32_t *)((const char *)tos + 1)) {
+                if (ic_[0] == tos && ic_[1] && ic_[2] == *(const cell *)((const char *)tos + 1)) {
                     spn_st r_ = ((spn_fn)ic_[1])(sp + 1, sp[0]);   /* 493: native code - SPN_CC at 32 bits */ GO(SPN_SP(r_), SPN_TOS(r_)); }
                 {   spn_st r_ = ((spn_st (*)(cell *, cell, cell, cell *))IMM_EX())(sp + 1, sp[0], tos, ic_); GO(SPN_SP(r_), SPN_TOS(r_)); } }
 /* Iteration 486: a call of a word that stays bytecode but is cold by nature - I/O, ABORT, THROW (layout.py's list)
    - made through the same helper, the token fixed in the site's cache, rather than refusing the caller */
 S(st_callx)   { cell *ic_ = (cell *)IMM();
-                if (ic_[1] && (uint32_t)ic_[2] == *(const uint32_t *)((const char *)ic_[0] + 1)) {
+                if (ic_[1] && ic_[2] == *(const cell *)((const char *)ic_[0] + 1)) {
                     spn_st r_ = ((spn_fn)ic_[1])(sp, tos); GO(SPN_SP(r_), SPN_TOS(r_)); }
                 {   spn_st r_ = ((spn_st (*)(cell *, cell, cell, cell *))IMM_EX())(sp, tos, ic_[0], ic_); GO(SPN_SP(r_), SPN_TOS(r_)); } }
 #else
