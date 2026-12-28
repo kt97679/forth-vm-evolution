@@ -5,9 +5,9 @@
 # Run: ./forth image.img   (or ./forth32 image32.img). Names are upper case; BYE leaves. `make tight`: the
 # file exactly as measured (python3; the same loaded bytes, no section headers). Compiler and linker warnings
 # `make forth-arm` 4-byte cells for 32-bit ARM Linux (ARMv7, hard float), no C library (src/rt-linux-armv7.c): the ARM host's own GCC (CCARM=arm-linux-gnueabihf-gcc to cross-build; the Tegra measured GCC 16). Run: ./forth-arm image32.img
+CC32 = gcc
 # about attributes and an RWX segment are expected.
 
-CC32 = gcc
 CC = cc
 SRC = $(wildcard src/*)
 CCARM = cc

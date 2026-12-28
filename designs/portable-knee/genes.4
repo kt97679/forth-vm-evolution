@@ -15,9 +15,9 @@ S" @ RSHIFT LIT R@ DROP " G+
 15 CONSTANT G-SPEC          \ the specialisations: 1 small, 2 imm, 4 var, 8 tiny, 16 loc
 G-LIST: G-SUPERS  \ fused pairs: first second opcode
 G-LIST: G-OPS10  \ format-10 operations: name opcode
-S" I+ 126 (FIND) 127 (>NUMBER) 78 SCAN 79 SKIP 80 FILL 81 (PARSE) 82 HASH 83 PLACE 84 (DO) 85 " G+
-S" (LOOP) 86 (+LOOP) 87 (?DO) 88 (LEAVE) 89 I 90 J 91 UNLOOP 92 =?BRANCH 93 ?BRANCH8 94 +! 95 " G+
-S" BRANCH8 36 OVER?BRANCH 37 CMOVE 38 2@ 39 > 40 0= 41 2! 42 " G+
+S" I+ 126 (FIND) 127 (>NUMBER) 78 SCAN 79 SKIP 80 FILL 81 (PARSE) 82 HASH 83 PLACE 84 (?DO) 85 (DO) 86 " G+
+S" (LOOP) 87 (+LOOP) 88 <>?BRANCH 89 (LEAVE) 90 I 91 J 92 UNLOOP 93 =?BRANCH 94 ?BRANCH8 95 +! 36 " G+
+S" BRANCH8 37 OVER?BRANCH 38 CMOVE 39 2@ 40 > 41 0= 42 2! 43 " G+
 0 CONSTANT G-HOTCALLS      \ one-byte calls, at most
 -1 CONSTANT G-OP-BODIES     \ the format-10 words' bodies their opcode
 -1 CONSTANT G-OP-INLINE     \ ...placed among the primitives
@@ -53,7 +53,7 @@ G-LIST: G-T2-ESC  \ ...logical operation, escape selector
 0 CONSTANT G-JITIMG        \ 1: the outer interpreter's words given the JIT header
 0 CONSTANT G-JITDEAD       \ the gene jitdead: the JIT header the code alone, bodies four bytes (723)
 0 CONSTANT G-JITX          \ --jitx: every code word in jit_wends
-0 CONSTANT G-GUARD-ABORT   \ the gene abortif: ABORT" guarded by ?BRANCH (sod16.guard_aborts; 714)
+-1 CONSTANT G-GUARD-ABORT   \ the gene abortif: ABORT" guarded by ?BRANCH (sod16.guard_aborts; 714)
 G-LIST: G-HOT-INLINE  \ calls inlined: caller callee k (the k-th call), as the translator chose them
 0 CONSTANT G-FACTOR        \ the gene factor: repeated cold code in headerless bodies (layout.py --factor; 715)
 0 CONSTANT G-FACTOR-ANY    \ ...every word, the profile aside (--factor-share above 1)

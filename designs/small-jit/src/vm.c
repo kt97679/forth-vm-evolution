@@ -61,17 +61,6 @@ static char **g_argv;
 #define HOSTCALL(n, a) SYSCALL6((n), (a)[0], (a)[1], (a)[2], (a)[3], (a)[4], (a)[5])
 #define FOLDBASE 128
 #define TOSCACHE 1
-/*  ESCAPE: the 32 OS/libc primitives move behind ESC + a selector,
- *  which renumbers the primitive band. Both the engine and the
- *  translator (--escape) must agree, so this is off until the fault in
- *  BUF-ALLOC is found.  */
-#define ESCAPE 0
-/*  DISPATCH256: no opcode-vs-call test at all. The table gets 256
- *  entries, every one with the top bit set pointing at do_call, so
- *  NEXT is load / increment / indirect jump. Suggested in review:
- *  the CPU should not have to learn whether this is a one- or
- *  two-byte instruction before it can jump. Costs 1 KB more table.  */
-#define DISPATCH256 0
 /*  HOTCALLS (Iteration 14): one-byte calls. The far-call prefixes
  *  0xE0-0xFF become calls to up to 32 of the image's own words, whose
  *  image offsets the image's header carries (F_HOTCALLS), chosen per
@@ -180,6 +169,7 @@ static UNS64 *wordtab;          /* absolute body addresses, malloc'd */
                         a reservation of MEMMAX, committed as touched, that never moves - so it can grow
                         past MEMSIZE (addresses are absolute everywhere: a moved block would break them) */
 #define MEMMAX (256u << 20)   /* within the jail's 1 GB of address space, and tag 2's 1 GB call reach */
+#define DSKEW 0   /* Iteration 183: bytes the data stack starts lower - its top cells' page offsets apart from the return stack's (4K aliasing) */
 
 /*
  *  Macroses for memory access. Plain native access, both cell- and
@@ -267,12 +257,8 @@ static inline UNS64 bf_walk(UNS64 a, UNS64 nb) {    /* THREAD-FIND: the nfa whos
  *  runaway recursion and runaway loops both. Measured on fib.4, which
  *  is call- and push-dense by construction: see PROGRESS.md's
  *  Iteration 151 entry for the numbers.  */
-#define PUSH(x)  do { dsp -= CELL_BYTES;                              \
-                      if (dsp < dsp_limit) stack_fault(0);            \
-                      DS0 = x; } while (0)  /* pushes x to data stack  */
-#define RPUSH(x) do { rp -= CELL_BYTES;                               \
-                      if (rp < rp_limit) stack_fault(1);              \
-                      RS = x; } while (0)   /* pushes x to return stack*/
+#define PUSH(x)  do { dsp -= CELL_BYTES; DS0 = x; } while (0)
+#define RPUSH(x) do { rp -= CELL_BYTES; RS = x; } while (0)
 
 /*
  *  VM memory. +(CELL_BYTES-1) is necessary to be able to allocate
@@ -280,14 +266,8 @@ static inline UNS64 bf_walk(UNS64 a, UNS64 nb) {    /* THREAD-FIND: the nfa whos
  *  native word access.
  */
 
-/*  GUARD: catch stack overflow with an unreadable page below each
- *  stack instead of a compare on every push. The checks cost 5-6% of
- *  run time (measured); a guard page costs nothing in the loop and is
- *  exact rather than probabilistic. Needs an MMU, so a target without
- *  one (MSP430) builds with GUARD=0 and keeps the checks.  */
-#define GUARD 0   /* 1: guard pages. See PROGRESS.md 206 - one
-                    * tests/diff case (tilde) regresses, not yet diagnosed. */
 #include <sys/mman.h>
+#include <signal.h>
 #define PAGE 4096
 /* Iteration 738, the data layout's step 2: the return stack's region STK_PAD bytes past its RSTACK_BYTES (1 KB more
  * return stack), so the chunk ends that far into a page - engine/data-layout.ld lays the small variables right after
@@ -319,11 +299,9 @@ static UNS64  g_ip, g_rp, g_dsp;
  *  the 10 KB dispatch function is the laptop's measurement. 0: GCC chooses.  */
 #undef VMREGS
 #if REGPIN == 1
-#elif REGPIN == 2
-#define VMREGS register UNS64 ip asm("r12") = g_ip; register UNS64 rp asm("r13") = g_rp; \
-               register UNS64 dsp asm("r14") = g_dsp; UNS64 t; const UNS64 dsp_limit = g_dsp_limit, rp_limit = g_rp_limit;
-#define TOSREG "r15"
-#else
+#define VMREGS register UNS64 ip asm("rbx") = g_ip; register UNS64 rp asm("r12") = g_rp; \
+               register UNS64 dsp asm("r13") = g_dsp; UNS64 t; const UNS64 dsp_limit = g_dsp_limit, rp_limit = g_rp_limit;
+#define TOSREG "r14"
 #endif
 #endif
 
@@ -420,53 +398,61 @@ static void write_str(int fd, const char *s) {
  *  Status 70 (EX_SOFTWARE) rather than 1, so a test harness can tell
  *  an engine fault from a Forth-level ABORT.
  */
-
-/*  Iteration 252: a fault handler in every engine, not only the guard gene's.
- *  A runaway pointer (0 @) killed 114 of seed 46's 127 front designs with a
- *  bare SIGSEGV, and those whose output waited in a buffer for a pipe or a
- *  file lost it. This one flushes it (t_flush: the engine's buffer and, at
- *  fsys 4-5, the Forth side's), reports, and exits 70 as guard_trap does; the
- *  guard gene adds the guard pages, the handler's own stack, and the messages
- *  that say which stack.  */
+/*  One unreadable page below each stack. The data stack's guard sits
+ *  below its floor; the return stack's sits between the two stacks, so
+ *  a return-stack overflow traps instead of quietly eating the data
+ *  stack. Both are inside mem, so nothing else has to move.  */
+static UNS64 g_dguard, g_rguard, g_ctop;
+static char g_altstack[16384];   /* the handler's own stack: a C-stack overflow leaves none */
 static void t_flush(void);
-static void fault_trap(int sig) {
-    (void)sig;
+/*  Iteration 119 (the ANS tests found it, results/forth-collection.md): which
+ *  stack, which way - a stack meets its guard at the page's near edge. The
+ *  data stack UNDERFLOWS into the bottom of the return stack's guard (it
+ *  starts right below it), the return stack overflows into its top; the data
+ *  stack overflows into the top of its own guard, the dictionary grows into
+ *  its bottom. Called "return stack overflow" before, for a data stack
+ *  underflow. And the output written so far is flushed first - it was lost -
+ *  and the status is 70, an engine fault, as stack_fault's.  */
+static void guard_trap(int sig, siginfo_t *si, void *uc) {
+    UNS64 a = (UNS64)(uintptr_t)si->si_addr;
+    const char *m = "relf: segmentation fault (not a stack guard)\n";
+    (void)sig; (void)uc;
+    if (a >= g_rguard && a < g_rguard + PAGE)
+        m = a < g_rguard + PAGE / 2 ? "relf: data stack underflow\n" : "relf: return stack overflow\n";
+    else if (a >= g_dguard && a < g_dguard + PAGE)
+        m = a >= g_dguard + PAGE / 2 ? "relf: data stack overflow\n" : "relf: dictionary full\n";
+    else if (a < g_ctop && a > g_ctop - (64u << 20))   /* below main's frame: the C stack -  */
+        m = "relf: native (C) stack overflow\n";        /* the JIT's native words call on it */
     t_flush();
-    write_str(2, "relf: segmentation fault\n");
-    exit(70);
+    write_str(2, m);
+    _exit(70);
 }
-/*  Iteration 739 (priced: results/drafts/jit-guard-739.txt; queued at 743): the JIT's code checks neither stack - a runaway push ran
- *  down through the whole engine (one RWE segment, this handler included) and native recursion left the handler no
- *  stack: 139, nothing said, the output lost. One unreadable page at the data stack's floor (the interpreter's bound
- *  a page above it, so it still names the overflow) and the handler on a stack of its own - the guard gene's two
- *  essentials, without its second page, its messages or its unchecked pushes.  */
-#include <sys/mman.h>
-#include <signal.h>
-static char g_altstack[16384];   /* .bss.big's (engine/data-layout.ld) */
-static void jit_guard(void) {
+/*  The regions, top down:
+ *      [rfloor, MEMSIZE)        return stack
+ *      [rfloor - PAGE, rfloor)  GUARD - return stack overflow
+ *      [dfloor, rfloor - PAGE)  data stack
+ *      [dfloor - PAGE, dfloor)  GUARD - data stack overflow (and the
+ *                               dictionary growing up into the stacks)
+ *  The two guard pages come out of the data stack, so the stacks stay
+ *  where they were and only the usable data depth shrinks by 8 KB. */
+static void install_guards(UNS8 *b) {
+    UNS64 dfloor = STK_END - RSTACK_BYTES - STK_PAD - DSTACK_BYTES;   /* the stacks' top: their own chunk with STACKSEP */
+    UNS64 rfloor = STK_END - RSTACK_BYTES - STK_PAD;
+    (void)b;
+    struct sigaction sa;
     stack_t ss;
     ss.ss_sp = g_altstack; ss.ss_size = sizeof g_altstack; ss.ss_flags = 0;
     sigaltstack(&ss, (stack_t *)0);
-    mprotect((void *)(uintptr_t)(STK_END - RSTACK_BYTES - STK_PAD - DSTACK_BYTES), PAGE, PROT_NONE);   /* the data stack's floor (STK_PAD: step 2) */
-}
-#if RTLIB
-/*  Without the C library (engine/rt-linux-*.c): the runtime's rt_fault fills the
- *  kernel's struct itself - sigaction's general conversion cost ~300 bytes.  */
-void rt_fault(void (*h)(int));
-#define install_fault_trap() rt_fault(fault_trap)
-#else
-#include <signal.h>
-static void install_fault_trap(void) {
-    struct sigaction sa;
-    sa.sa_handler = fault_trap;
+    g_ctop = (UNS64)(uintptr_t)&ss;
+    mprotect((void *)(uintptr_t)(rfloor - PAGE), PAGE, PROT_NONE);
+    mprotect((void *)(uintptr_t)dfloor, PAGE, PROT_NONE);
+    g_dguard = dfloor; g_rguard = rfloor - PAGE;
+    sa.sa_sigaction = guard_trap;
     sigemptyset(&sa.sa_mask);
-#if X_JIT
-    sa.sa_flags = SA_ONSTACK;   /* 743: a JIT design's handler on its own stack (jit_guard) */
-#endif
+    sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
     sigaction(SIGSEGV, &sa, (struct sigaction *)0);
     sigaction(SIGBUS, &sa, (struct sigaction *)0);
 }
-#endif
 
 /*  Iteration 257: the engine's opens, through rt_open where the runtime is
  *  linked - three arguments, no va_list: the C library's variadic open made
@@ -858,7 +844,9 @@ NOINLINE_IO static int t_fgetc(int fd) {
 }
 
 NOINLINE_IO static void t_flush(void) {
-    if (t_olen) { full_write(1, t_obuf, (size_t)t_olen); t_olen = 0; }
+    int n = t_olen;                    /* emptied first: guard_trap may flush again */
+    t_olen = 0;                        /* Iteration 783 (the owner): what cannot be written - a full disk - ends the run, */
+    if (full_write(1, t_obuf, n) < 0) { write_str(2, "relf: cannot write output\n"); _exit(74); }   /* said; it was lost, the status 0 */
 }
 
 /*  WRITE and READ - primitives 30 and 31, where EMIT and KEY were; the
@@ -926,7 +914,7 @@ static void virtual_machine(void) {
 #endif
 #define NOS CELL(dsp)
 #define PUSHT(x) do { UNS64 v_ = (x); dsp -= CELL_BYTES; \
-        if (dsp < dsp_limit) stack_fault(0); CELL(dsp) = tos; tos = v_; } while (0)
+        CELL(dsp) = tos; tos = v_; } while (0)
 #define POPT() do { tos = CELL(dsp); dsp += CELL_BYTES; } while (0)
 #undef VMPUSH
 #define VMPUSH PUSHT
@@ -996,6 +984,24 @@ static void virtual_machine(void) {
     };
     static const void *dispatch[sizeof dispatch_o / sizeof dispatch_o[0]];
     if (!dispatch[0]) { int d_; for (d_ = 0; d_ < (int)(sizeof dispatch_o / sizeof dispatch_o[0]); d_++) dispatch[d_] = DPTR(dispatch_o[d_]); }
+    /*  CV8 renumbers the primitive band: the 36 non-escaped primitives
+     *  keep kernel.4's order compacted into 0..35, and the 32 escaped
+     *  ones are reached as ESC + index. dispatch[] is in kernel.4
+     *  order, so both tables are derived from it here rather than
+     *  written out twice.  */
+#define ESC_N 32
+    static const UNS8 esc_k[ESC_N] = { 32,
+        37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,
+        52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67 };
+    const void *cv8_tab[128], *esc_tab[ESC_N];
+    { int i_, n_ = (int)(sizeof dispatch / sizeof dispatch[0]);
+      for (i_ = 0; i_ < 128; i_++) cv8_tab[i_] = (i_ < n_) ? dispatch[i_] : &&L_noop;
+      for (i_ = 0; i_ < 32; i_++)  cv8_tab[i_] = dispatch[i_];
+      for (i_ = 32; i_ < 36; i_++) cv8_tab[i_] = dispatch[i_ + 1];  /* SP@..RP! */
+      for (i_ = 36; i_ < 68; i_++) cv8_tab[i_] = &&L_noop;          /* freed */
+#include "vm-ops10-esc.h"
+      for (i_ = 0; i_ < ESC_N; i_++)  esc_tab[i_] = dispatch[esc_k[i_]]; }
+#define dispatch cv8_tab
 #define HCALL(i) &&do_call
     /*  The two-bit tag: 0x00-0x3F through this design's 64 one-byte codes,
      *  0x40-0xFF straight to the call handler of their width - no test. A
@@ -1010,9 +1016,11 @@ static void virtual_machine(void) {
 #define T2_ONES 64
 #define T2_IS_OP(t) ((t) < 64)
 #define T2_JIT  0xFFFD
-#define T2JIT(x) (x) == T2_JIT ? &&L_x_jit :
+#define T2_JITN 0xFFFC
+#define T2JIT(x) (x) == T2_JIT || (x) == T2_JITN ? &&L_x_jit :
 #define T2OC(x)
-#define T2OP(x) (T2JIT(x) T2OC(x) (x) == T2_ESC ? &&L_t2esc : (x) >= n_ ? &&L_t2bad : dispatch[(x)])
+#define T2OP(x) (T2JIT(x) T2OC(x) (x) == T2_ESC ? &&L_t2esc : (x) == T2_NONE ? &&L_t2bad \
+                 : (x) < 128 ? dispatch[(x)] : (x) - 128 < ESC_N ? esc_tab[(x) - 128] : &&L_t2bad)
     static const void *t2tab[256], *t2esc[256];
     if (!t2tab[0]) {
         static const UNS16 one_[T2_ONES] = {
@@ -1028,6 +1036,17 @@ static void virtual_machine(void) {
                       : i_ < 192 ? &&L_t2call3 : &&L_t2call4;
             t2esc[i_] = T2OP(esc_[i_]);
         }
+    }
+    /*  Same handlers, but indexed by the whole byte: 0x80-0xFF all land
+     *  on do_call, so no test is needed to tell an opcode from a call. */
+    /*  Static, and filled once: s8 re-enters this function every time
+     *  native code runs a word it could not translate, and a local table
+     *  refilled on every entry made s8 two to four times slower. */
+    static const void *dtab256[256];
+    if (!dtab256[0]) {
+        int i_, n_ = (int)(sizeof dispatch / sizeof dispatch[0]);
+        for (i_ = 0; i_ < 256; i_++)
+            dtab256[i_] = (i_ < n_ && i_ < 128) ? dispatch[i_] : HCALL(i_);
     }
 
 /*  One byte, one indirect jump: a call's three widths are three entries
@@ -1047,13 +1066,10 @@ t2call:    PROF(256); PROFRET(ip, t); RPUSH(ip); ip = cbase + t; TRACE_CALL(); N
 L_t2esc:   t = BYTE(ip); ip += 1; goto *t2esc[t];
 L_t2bad:   write_str(2, "relf: no operation has this code\n"); exit(70);
 do_call:
-    if (t & 0x40) {                       /* 11xxxxxx: 22-bit target */
-        t = ((t & 0x3F) << 16) | ((UNS64)BYTE(ip + 1) << 8) | BYTE(ip + 2);
-        ip += 3;
-    } else {                              /* 10xxxxxx: 14-bit target */
-        t = ((t & 0x3F) << 8) | BYTE(ip + 1);
-        ip += 2;
-    }
+    /*  ip is already past the first byte here.  */
+    if (t & 0x40) { t = ((t & 0x3F) << 16) | ((UNS64)BYTE(ip) << 8) | BYTE(ip + 1);
+                    ip += 2; }
+    else          { t = ((t & 0x3F) << 8) | BYTE(ip); ip += 1; }
     PROF(256); RPUSH(ip); ip = cbase + (t << SCALE); TRACE_CALL();
     NEXT();
 
@@ -1221,7 +1237,7 @@ L_esc:     /*  The escaped band: one more byte selects an OS/libc
             *  primitive. Half the primitive band was these, for 3.2% of
             *  static sites and 0.006% of dispatches; behind an escape
             *  they cost a byte each and free 32 opcodes.  */
-    bad_image(7);
+    t = BYTE(ip); ip += 1; PROF(t); goto *esc_tab[t];
 /*  JIT.md (Iteration 80): a colon word compiled at run time begins [JIT]
  *  [four bytes] - its length, top bit set, until its first call; then
  *  the native code's offset (engine/jit.c), or 0: it stays bytecode.
@@ -1229,9 +1245,11 @@ L_esc:     /*  The escaped band: one more byte selects an OS/libc
  *  EXIT does. The return stack crosses in jit_rp, for loops and >R.
  *  Here among the ordinary handlers: gen-tos.py must wrap it in SPILL
  *  and FILL - after the tag's call handlers it is left bare (Iteration 81). */
-L_x_jit: SPILL();   { uint32_t f_ = jit_ld32(ip);
+/*  Iteration 710 (jitdead, engine/jit.c): [JIT] - translated now; [JITN][offset] - native. Left bytecode, the
+ *  trigger is a NOOP and the body follows it - ip is there already.  */
+L_x_jit: SPILL();   { uint32_t f_;
              jit_cbase = cbase;
-             if (f_ & 0x80000000u) f_ = jit_word(ip - 1, 0);
+             f_ = BYTE(ip - 1) == JIT_CODE ? jit_word(ip - 1, 0) : jit_ld32(ip);
              if (JIT_NATIVE(f_)) {
                  spn_st r_;
                  jit_rp = (ucell)rp;
@@ -1245,7 +1263,7 @@ L_x_jit: SPILL();   { uint32_t f_ = jit_ld32(ip);
                  }
                  rp = JIT_RP_GET(); dsp = (UNS64)(uintptr_t)SPN_SP(r_) - CELL_BYTES; DS0 = (UNS64)SPN_TOS(r_);
                  ip = RS; rp += CELL_BYTES;
-             } else { if (JIT_REPOINT(f_)) jit_repoint(ip - 1, RS); ip += 4; } } FILLNEXT();   /* bytecode: its caller skips the header next time */
+             } else { if (JIT_REPOINT(f_)) jit_repoint(ip - 1, RS); } } FILLNEXT();   /* bytecode: its caller skips the NOOP next time */
 L_dovar: PUSHT((ip + (TAG2 ? 4 : 3) + CELL_BYTES - 1) & ~(UNS64)(CELL_BYTES - 1)); ip = RS; rp += CELL_BYTES; NEXT();
 L_dodoes:  /* [DODOES][tail][pad][PFA] -> the tail's R> finds the PFA */
     /*  Tag 2: always the 4-byte call, 11 + 30 bits, in the 4 bytes CREATE
@@ -1545,9 +1563,16 @@ int main(int argc, char **argv) {
     load_image(argv[1]);
     g_ip = (UNS64)(uintptr_t)base;
     g_rp = STK_END;
-    install_fault_trap();
-    jit_guard();
-    g_dsp = STK_END - RSTACK_BYTES - STK_PAD - CELL_BYTES - DSKEW;
+    install_guards(base);
+    /*  Below the return stack's guard page, not below the return stack.
+     *  TWO cells of slack, not one: with TOS caching dsp sits one cell
+     *  ABOVE the logical top, so with one cell the empty stack would
+     *  put dsp exactly on the guard and any NOS read would trap. */
+    g_dsp = STK_END - RSTACK_BYTES - STK_PAD - PAGE - 2 * CELL_BYTES
+            - 64 * CELL_BYTES - DSKEW;   /* Iteration 119: slack for a shallow underflow -
+                                    ?STACK reports it after the word, as without
+                                    the guard ("Stack error DROP"); only a
+                                    runaway one reaches the guard page */
     g_rp_limit  = STK_END - RSTACK_BYTES - STK_PAD;
     g_dsp_limit = STK_END - RSTACK_BYTES - STK_PAD - DSTACK_BYTES
                   + PAGE

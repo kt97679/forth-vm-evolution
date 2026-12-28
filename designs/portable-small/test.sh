@@ -6,8 +6,9 @@
 # program can get wrong (776): a last line without its newline runs, -1 SPACES ends, a line over 256 characters, a THEN
 # without its IF and includes nested past their buffer are refused, with a message, and the next line runs. And relf's
 # four (777, its Iteration 1005): a file included from an EVALUATEd string leaves the including line whole, UNTIL and
-# LOOP alone are named as THEN is, a long unknown word is named, a line of just 256 characters runs. forth32 and
-# forth-libc too where they are built (forth-arm is another machine's). Nothing outside the design's directory is read.
+# LOOP alone are named as THEN is, a long unknown word is named, a line of just 256 characters runs. And output to a
+# full disk is an error (783). forth32 and forth-libc too where they are built (forth-arm is another machine's). Nothing
+# outside the design's directory is read.
 # (forth-vm-evolution's tools/design-test.sh, Iteration 774; designs/test.sh ran them all from the top until 773.)
 cd "$(dirname "$0")" || exit 1
 N=$(basename "$(pwd)")
@@ -74,6 +75,9 @@ BYE" || ok=0
 BYE" || ok=0
     check $e $img include-itself 'Includes too deep' "S\" $self\" INCLUDED
 7 . BYE" || ok=0
+    # 783 (the owner): output that cannot be written ends the run with a message and a status; it was lost, the status 0
+    out=$(echo '7 . BYE' | timeout 60 ./$e $img 2>&1 > /dev/full); st=$?
+    [ "$st $out" = '74 relf: cannot write output' ] || { echo "$N $e: full-disk FAILED - status $st: $out"; fail=1; ok=0; }
     out=$(timeout 120 ./$e $img < "$leak" 2>&1 | tail -n 1)
     [ "$out" = "7 " ] || { echo "$N $e: uncaught FAILED - $(printf '%s' "$out" | cut -c1-100)"; fail=1; ok=0; }
     [ $ok = 1 ] && echo "$N $e: ok"

@@ -1,6 +1,6 @@
 # fastest-x86-32
 
-A Forth system: one of the ten winning designs of forth-vm-evolution's search (design d841faac97) - an engine in C and
+A Forth system: one of the ten winning designs of forth-vm-evolution's search (design bbe4ec26a2) - an engine in C and
 its image, the Forth that runs on it. This directory stands alone: copy it anywhere, build and check it there;
 nothing outside it is read. GPLv2 only (LICENCE.md; the text: COPYING).
 
@@ -9,10 +9,8 @@ nothing outside it is read. GPLv2 only (LICENCE.md; the text: COPYING).
 - `make` - `./forth`, 8-byte cells, x86-64 Linux, no C library (its own runtime: src/rt-linux-*.c); needs clang. Run:
   `./forth image.img` - type Forth; names are upper case; `BYE` leaves.
 - `make forth32` - 4-byte cells (32-bit support: gcc-multilib); `./forth32 image32.img`.
-- Both are built with `-fno-pie` - the engine is linked at a fixed address: smaller, and no slower; found after the
-  search, and timed on the project's machine. Without: `make FLAGS=`.
-- Built by clang 19, 22 or 23 it is given two LLVM options (`DISPATCH` in the Makefile), without which those
-  versions share one dispatch jump among many instructions and the engine runs up to 1.8 times slower.
+- Built by clang 19, 22 or 23 it is given two LLVM options (`DISPATCH` in the Makefile), without which those versions
+  share one dispatch jump among many instructions and the engine runs up to 1.8 times slower.
 - `make forth-libc` - the same design with the C library (x86 Linux still: its JIT writes x86 code); `./forth-libc
   image.img`.
 - `make tight` - `./forth` exactly as measured: the loaded bytes, no section headers (python3).

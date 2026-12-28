@@ -1,33 +1,92 @@
 {
- "app": 8360,
- "app32": 7914,
+ "app": 8389,
+ "app32": 7945,
  "appby": [
-  1669,
-  1291,
-  2904,
-  951,
-  1545
+  1670,
+  1299,
+  2912,
+  953,
+  1555
  ],
  "appby32": [
-  1605,
-  1231,
-  2690,
-  895,
-  1493
+  1618,
+  1239,
+  2694,
+  897,
+  1497
  ],
- "bin": 4262,
+ "bin": 4134,
+ "cnt": {
+  "ackermann": [
+   201324751,
+   71046267,
+   19990,
+   75
+  ],
+  "apps": [
+   682304476,
+   260097502,
+   228364,
+   1521
+  ],
+  "bubble": [
+   235411727,
+   82560457,
+   47332,
+   123
+  ],
+  "corpus": [
+   706655415,
+   311127899,
+   245955,
+   417
+  ],
+  "fib": [
+   824172809,
+   373836060,
+   707127,
+   220
+  ],
+  "kernel": [
+   130823319,
+   58938135,
+   74538,
+   247
+  ],
+  "loop": [
+   243410296,
+   119497284,
+   11888,
+   86
+  ],
+  "parse": [
+   1648455748,
+   701145817,
+   185738,
+   119
+  ],
+  "sieve": [
+   261798106,
+   109105355,
+   69446,
+   170
+  ]
+ },
  "etext": null,
  "gen": 0,
  "genome": {
   "abortif": 0,
   "align1": 0,
-  "alignfn": 1,
+  "alignfn": 0,
   "alignhot": 0,
   "bfind": 0,
   "bss": 1,
   "bytehdr": 1,
+  "cfewjmp": 0,
   "chainorder": 0,
+  "clto": 0,
   "compiler": 1,
+  "copt": 0,
   "d256": 0,
   "doesfar": 1,
   "dskew": 1,
@@ -37,11 +96,10 @@
   "fbuf": 2,
   "fold": 1,
   "folds": [
-   "+",
    "LIT",
    "DROP",
-   "!",
-   "@"
+   "@",
+   "+"
   ],
   "fsys": 3,
   "gotodup": 2,
@@ -63,7 +121,7 @@
   "jitloop": 0,
   "jitmul": 0,
   "jitos": 1,
-  "jitret": 1,
+  "jitret": 0,
   "jitrp": 1,
   "jittail": 1,
   "jitvar": 0,
@@ -79,18 +137,21 @@
   "nocet": 1,
   "nocrossjump": 1,
   "nogcse": 0,
+  "noguess": 0,
   "noinls": 1,
+  "nopie": 1,
   "noreorder": 0,
+  "nounroll": 0,
   "numfirst": 0,
   "opbody": 1,
   "opcall": [],
   "opinline": 1,
   "ops10": [
-   "(+LOOP)",
-   "(LEAVE)",
    "(DO)",
    "(LOOP)",
+   "(+LOOP)",
    "(?DO)",
+   "(LEAVE)",
    "I",
    "J",
    "UNLOOP",
@@ -111,7 +172,7 @@
   "rtiplus": 0,
   "rtloop": 1,
   "rtloopall": 1,
-  "rtvar": 0,
+  "rtvar": 1,
   "scale": 0,
   "sharedcall": 1,
   "skippad": 0,
@@ -128,7 +189,7 @@
   ],
   "swapi": 1,
   "sysc": 0,
-  "t2hot": 1,
+  "t2hot": 0,
   "t2wide": 0,
   "tag2": 0,
   "tail": 0,
@@ -140,59 +201,59 @@
   "tos": 0,
   "tracer": 0,
   "varcall": 1,
-  "varslot": 0
+  "varslot": 1
  },
  "how": "measure-ids.py",
- "id": "b374fcf1d4",
+ "id": "c04bb82761",
  "mem": {
   "ackermann": 56,
   "apps": 456,
   "bubble": 56,
   "corpus": 56,
-  "fib": 48,
+  "fib": 52,
   "kernel": 100,
   "loop": 52,
   "parse": 52,
   "sieve": 60
  },
  "raw": {
-  "ackermann": 20358000,
-  "apps": 79571000,
-  "bubble": 23533000,
-  "corpus": 102662000,
-  "fib": 93302000,
-  "kernel": 23603000,
-  "loop": 32704000,
-  "parse": 220026000,
-  "sieve": 28709000
+  "ackermann": 15847000,
+  "apps": 65632000,
+  "bubble": 19154000,
+  "corpus": 81863000,
+  "fib": 82251000,
+  "kernel": 17666000,
+  "loop": 26940000,
+  "parse": 177569000,
+  "sieve": 23894000
  },
  "rss": 100,
- "size": 9021,
- "speed": 1.218396782454601,
- "speed32": 1.0805761711250392,
+ "size": 9245,
+ "speed": 0.9992934780125389,
+ "speed32": 0.9433132442741137,
  "src": "measure-ids.py (the laptop, 1 read)",
  "status": "ok",
  "t": {
-  "ackermann": 1.47425592005214,
-  "apps": 1.1993699505607138,
-  "bubble": 0.6266109276813292,
-  "corpus": 2.81883580450302,
-  "fib": 1.2713522646754238,
-  "kernel": 3.118377592812789,
-  "loop": 0.32190877414020513,
-  "parse": 2.5662600013996126,
-  "sieve": 1.0007668978980027
+  "ackermann": 1.2340939179191652,
+  "apps": 1.0640726329442283,
+  "bubble": 0.5180957533134974,
+  "corpus": 2.1504413155406117,
+  "fib": 1.1366915422885573,
+  "kernel": 2.2249370277078087,
+  "loop": 0.2689266890273119,
+  "parse": 2.061902716009243,
+  "sieve": 0.8291633410833883
  },
  "t32": {
-  "ackermann": 1.2391719979410252,
-  "apps": 1.098974358974359,
-  "bubble": 0.49956794272154936,
-  "corpus": 2.6663380496813343,
-  "fib": 1.1317635799384953,
-  "kernel": 3.059332681837219,
-  "loop": 0.27389011633491916
+  "ackermann": 1.16798057164207,
+  "apps": 1.0446199779015914,
+  "bubble": 0.44720598678101275,
+  "corpus": 2.2343030454804738,
+  "fib": 0.9996012274085189,
+  "kernel": 2.1265026558568634,
+  "loop": 0.2564809902740937
  },
- "total": 21643,
+ "total": 21768,
  "unit": "median cpu time / hand-made s6, long workloads (Iteration 100)",
- "why": "smallest: chain C (766): 30 B smaller than 219878ec89, x86-64 -3.26 %, x86-32 -2.26 %, ARMv7 +0.37 % +/- 0.24 % pooled, +4 KB; the 21,636 B designs ARMv7 +2.1-2.4 % pooled; Thumb-2 b374fcf1d4 0.952 - the record b374fcf1d4, 525d4b04b2 with thumb=1"
+ "why": "the run: asked for by id"
 }

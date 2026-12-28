@@ -4,10 +4,10 @@
 limit, and portable-fastest's 171 jumps are 32 by clang 23, its time 1.6-1.8 of clang 18's - seed 100 bred on such engines,
 unseen. Counted: `jmp *` in the shipped designs built in DIR (DIR/NAME/forth and forth32 - run-tests.sh's copies) and in
 engines the search builds (lab/evolve/evolve.py, taildup), without LTO and with clang's. At least LEAST in each: the fewest
-by clang 18 is 118. Without clang: said, no failure. Exit 1 on a failure. Run by tools/run-tests.sh."""
+by clang 18 is 126 (118 before 787). Without clang: said, no failure. Exit 1 on a failure. Run by tools/run-tests.sh."""
 import json, os, re, shutil, subprocess, sys, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LEAST, NAMES = 105, ('portable-fastest', 'portable-knee', 'small-jit', 'fastest-x86-64')
+LEAST, NAMES = 105, ('portable-fastest', 'portable-knee', 'portable-small', 'fastest-x86-64')
 if not shutil.which('clang'): print('  %-17s -      no clang here' % 'dispatch'); sys.exit(0)
 def jumps(f, bits=64):
     """the indirect jumps of an engine; one without section headers (elf_tight.py's) disassembled as plain bytes"""

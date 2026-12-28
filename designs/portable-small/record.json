@@ -1,245 +1,207 @@
 {
- "app": 8320,
- "app32": 7865,
+ "app": 8361,
+ "app32": 7889,
  "appby": [
-  1671,
-  1290,
-  2885,
-  936,
-  1538
+  1677,
+  1287,
+  2892,
+  946,
+  1559
  ],
  "appby32": [
-  1611,
-  1226,
-  2659,
-  880,
-  1489
+  1613,
+  1227,
+  2678,
+  890,
+  1481
  ],
- "bin": 8806,
+ "bin": 9840,
+ "cnt": {
+  "ackermann": [
+   71036809,
+   35520982,
+   13974,
+   67
+  ],
+  "apps": [
+   311754848,
+   165670031,
+   279958,
+   1197
+  ],
+  "bubble": [
+   45274412,
+   16664778,
+   16714,
+   57
+  ],
+  "corpus": [
+   65074674,
+   34854669,
+   253178,
+   76
+  ],
+  "fib": [
+   418916537,
+   213982580,
+   94146,
+   88
+  ],
+  "kernel": [
+   24939015,
+   13544633,
+   89413,
+   114
+  ],
+  "loop": [
+   117382040,
+   60534418,
+   9955,
+   33
+  ],
+  "parse": [
+   140491011,
+   51518816,
+   4288,
+   42
+  ],
+  "sieve": [
+   99525631,
+   62038123,
+   15093,
+   86
+  ]
+ },
  "etext": null,
  "gen": 0,
  "genome": {
   "abortif": 0,
   "align1": 0,
   "alignfn": 0,
-  "alignhot": 0,
+  "alignhot": 2,
   "bfind": 0,
   "bss": 1,
   "bytehdr": 1,
+  "cfewjmp": 0,
   "chainorder": 0,
-  "compiler": 0,
-  "d256": 0,
+  "clto": 0,
+  "compiler": 1,
+  "copt": 0,
+  "d256": 1,
   "doesfar": 1,
   "dskew": 1,
   "enc": "cv8",
-  "escape": 0,
+  "escape": 1,
   "factor": 0,
-  "fbuf": 1,
+  "fbuf": 0,
   "fold": 1,
   "folds": [
-   "+",
-   "=",
-   "!",
    "@",
-   "LSHIFT",
-   "RSHIFT",
-   "C@",
-   "C!",
-   "AND",
-   "OR",
-   "LIT",
-   "<",
-   "U<",
-   "OVER",
-   "DROP",
-   "DUP",
-   "SWAP",
-   "ROT",
-   ">R",
-   "R>",
-   "XOR",
-   "NEGATE"
+   "!",
+   "DROP"
   ],
   "fsys": 2,
   "gotodup": 1,
   "guard": 1,
-  "hashk": 0,
+  "hashk": 1,
   "hotcalls": 0,
-  "hotinl": 20,
+  "hotinl": 40,
   "ipaclone": 0,
-  "jit": 0,
-  "jitcfa": 1,
+  "jit": 1,
+  "jitcfa": 0,
   "jitdead": 0,
-  "jitdoes": 0,
-  "jitexec": 0,
-  "jitfew": 0,
-  "jitfuse": 0,
-  "jitimg": 0,
+  "jitdoes": 1,
+  "jitexec": 1,
+  "jitfew": 1,
+  "jitfuse": 1,
+  "jitimg": 1,
   "jitinl": 1,
   "jitk": 0,
-  "jitloop": 0,
-  "jitmul": 0,
+  "jitloop": 1,
+  "jitmul": 1,
   "jitos": 0,
   "jitret": 0,
   "jitrp": 0,
-  "jittail": 0,
+  "jittail": 1,
   "jitvar": 1,
-  "jitx": 0,
+  "jitx": 1,
   "kfast": 1,
   "kinput": 1,
   "klookup": 1,
-  "knumber": 0,
+  "knumber": 1,
   "kstack": 0,
   "lean": 1,
   "lto": 1,
-  "msc": 1,
+  "msc": 0,
   "nocet": 1,
   "nocrossjump": 0,
-  "nogcse": 0,
+  "nogcse": 1,
+  "noguess": 0,
   "noinls": 1,
+  "nopie": 0,
   "noreorder": 0,
+  "nounroll": 0,
   "numfirst": 0,
   "opbody": 1,
-  "opcall": [],
+  "opcall": [
+   "SWAP",
+   "OR"
+  ],
   "opinline": 1,
   "ops10": [
+   "(LEAVE)",
+   "I",
+   "J",
    "(DO)",
    "(LOOP)",
    "(+LOOP)",
    "(?DO)",
-   "(LEAVE)",
-   "I",
-   "J",
    "UNLOOP",
-   "0=",
-   "BRANCH8",
-   "U<?BRANCH",
-   "<?BRANCH8",
-   "DUP+I",
-   "DUP<I",
+   "?BRANCH8",
    "FILL",
-   "OVER?BRANCH",
-   "I+",
-   "<?BRANCH",
+   "HASH",
    "2@",
    "2!",
+   "BRANCH8",
+   "OVER?BRANCH",
+   "CMOVE",
    ">",
-   "PLACE",
-   "+!"
+   "0=",
+   "=?BRANCH",
+   "+!",
+   "(PARSE)"
   ],
-  "opt": "O2",
+  "opt": "Os",
   "peel": 0,
   "regpin": 0,
   "rtconst": 0,
   "rtempty": 1,
-  "rtfuse": 1,
-  "rtimm": 0,
-  "rtinline": 0,
+  "rtfuse": 0,
+  "rtimm": 2,
+  "rtinline": 1,
   "rtiplus": 1,
   "rtloop": 1,
   "rtloopall": 1,
-  "rtvar": 0,
+  "rtvar": 1,
   "scale": 0,
   "sharedcall": 1,
   "skippad": 0,
-  "spec": [],
+  "spec": [
+   "loc",
+   "var",
+   "tiny",
+   "small",
+   "imm"
+  ],
   "supers": [
-   [
-    "+",
-    "@"
-   ],
-   [
-    "DUP",
-    ">R"
-   ],
    [
     "C!",
     "R>"
-   ],
-   [
-    ">R",
-    "C!"
-   ],
-   [
-    "ROT",
-    "DUP"
-   ],
-   [
-    "R@",
-    "ROT"
-   ],
-   [
-    "DUP",
-    "C@"
-   ],
-   [
-    ">R",
-    "OVER"
-   ],
-   [
-    "OVER",
-    "C@"
-   ],
-   [
-    "C@",
-    "="
-   ],
-   [
-    "C@",
-    "DUP"
-   ],
-   [
-    "LSHIFT",
-    "OVER"
-   ],
-   [
-    "OVER",
-    "R>"
-   ],
-   [
-    "+",
-    "SWAP"
-   ],
-   [
-    "ROT",
-    "ROT"
-   ],
-   [
-    "C@",
-    "SWAP"
-   ],
-   [
-    "C@",
-    "OR"
-   ],
-   [
-    "SWAP",
-    "DUP"
-   ],
-   [
-    "R>",
-    "SWAP"
-   ],
-   [
-    "OVER",
-    "R@"
-   ],
-   [
-    "DUP",
-    "@"
-   ],
-   [
-    "+",
-    "R>"
-   ],
-   [
-    "R>",
-    "="
    ]
   ],
   "swapi": 1,
   "sysc": 0,
-  "t2hot": 3,
+  "t2hot": 2,
   "t2wide": 0,
   "tag2": 0,
   "tail": 0,
@@ -247,63 +209,63 @@
   "tfind": 0,
   "thinhdr": 1,
   "threads": 3,
-  "thumb": 0,
+  "thumb": 1,
   "tos": 0,
-  "tracer": 0,
+  "tracer": 1,
   "varcall": 1,
   "varslot": 0
  },
  "how": "measure-ids.py",
- "id": "ae99617f06",
+ "id": "ca2115feaa",
  "mem": {
-  "ackermann": 68,
-  "apps": 460,
-  "bubble": 60,
-  "corpus": 64,
-  "fib": 60,
-  "kernel": 108,
-  "loop": 60,
+  "ackermann": 72,
+  "apps": 468,
+  "bubble": 68,
+  "corpus": 68,
+  "fib": 64,
+  "kernel": 116,
+  "loop": 64,
   "parse": 64,
-  "sieve": 64
+  "sieve": 72
  },
  "raw": {
-  "ackermann": 13676000,
-  "apps": 47804000,
-  "bubble": 7202000,
-  "corpus": 9678000,
-  "fib": 66697000,
-  "kernel": 4118000,
-  "loop": 11168000,
-  "parse": 19082000,
-  "sieve": 14839000
+  "ackermann": 8434000,
+  "apps": 44121000,
+  "bubble": 3791000,
+  "corpus": 8520000,
+  "fib": 47245000,
+  "kernel": 4102000,
+  "loop": 12945000,
+  "parse": 11576000,
+  "sieve": 14136000
  },
- "rss": 108,
- "size": 9135,
- "speed": 0.41058633932364824,
- "speed32": 0.403187925588065,
+ "rss": 116,
+ "size": 9625,
+ "speed": 0.3391933109770303,
+ "speed32": 0.3415427496248889,
  "src": "measure-ids.py (the laptop, 1 read)",
  "status": "ok",
  "t": {
-  "ackermann": 0.9702731465058532,
-  "apps": 0.7332689092387219,
-  "bubble": 0.190453523733968,
-  "corpus": 0.26308921872451474,
-  "fib": 0.9303788639660752,
-  "kernel": 0.5484085763750166,
-  "loop": 0.1081478899153642,
-  "parse": 0.22123288465328741,
-  "sieve": 0.5130873759551883
+  "ackermann": 0.6662979933638805,
+  "apps": 0.7101628895184136,
+  "bubble": 0.10008183954169857,
+  "corpus": 0.23595225567033148,
+  "fib": 0.6849980426556089,
+  "kernel": 0.5246866206190841,
+  "loop": 0.12862806665408041,
+  "parse": 0.13283607780136553,
+  "sieve": 0.5010989010989011
  },
  "t32": {
-  "ackermann": 1.017766024805393,
-  "apps": 0.7637023025825862,
-  "bubble": 0.18005264378162378,
-  "corpus": 0.27079643587737,
-  "fib": 0.8499122171441311,
-  "kernel": 0.48165045286816505,
-  "loop": 0.11164315030731219
+  "ackermann": 0.5950686686116844,
+  "apps": 0.7264379157780819,
+  "bubble": 0.11297425937576934,
+  "corpus": 0.26399423175584796,
+  "fib": 0.5945416072309845,
+  "kernel": 0.5301320199740064,
+  "loop": 0.13341654043009346
  },
- "total": 26261,
+ "total": 27826,
  "unit": "median cpu time / hand-made s6, long workloads (Iteration 100)",
- "why": "portable-small: held (chain B); A32 kept - its Thumb-2 a loss (750)"
+ "why": "the run: a rival for portable-small"
 }

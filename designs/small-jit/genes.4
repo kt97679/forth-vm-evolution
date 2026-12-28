@@ -8,16 +8,16 @@ VARIABLE G-AT
 : G-C ( c --- ) HERE C! 1 ALLOT 1 G-AT @ +! ;
 8 CONSTANT G-CELL          \ the target's cell, bytes
 G-LIST: G-OVERLAYS  \ after kernel.4, in this order
-S" cv8t.4 cv8bt.4 cv8b-kfast.4 cv8b-kinput.4 cv8b-klookup.4 cv8-fuse-loopall.4 cv8t-jit.4 file-sysc.4 " G+
+S" cv8t.4 cv8bt.4 cv8b-kfast.4 cv8b-kinput.4 cv8b-klookup.4 cv8-fuse-loopall.4 cv8t-jitd.4 file-sysc.4 " G+
 S" file-sysc2.4 " G+
 G-LIST: G-FOLDS  \ the fold set: FOLD-BASE + place
-S" DROP " G+
-11 CONSTANT G-SPEC          \ the specialisations: 1 small, 2 imm, 4 var, 8 tiny, 16 loc
+S" + LIT DROP " G+
+31 CONSTANT G-SPEC          \ the specialisations: 1 small, 2 imm, 4 var, 8 tiny, 16 loc
 G-LIST: G-SUPERS  \ fused pairs: first second opcode
 G-LIST: G-OPS10  \ format-10 operations: name opcode
-S" (FIND) 126 (>NUMBER) 127 THREAD-FIND 74 SCAN 75 SKIP 76 FILL 77 (PARSE) 78 HASH 79 PLACE 80 (DO) 81 " G+
-S" (LOOP) 82 (+LOOP) 83 (?DO) 84 (LEAVE) 85 I 86 J 87 UNLOOP 88 ?BRANCH8 89 0= 90 2@ 91 BRANCH8 92 " G+
-S" > 93 " G+
+S" (FIND) 126 (>NUMBER) 127 THREAD-FIND 76 SCAN 77 SKIP 78 FILL 79 (PARSE) 80 HASH 81 PLACE 82 (DO) 83 " G+
+S" (LOOP) 84 (+LOOP) 85 (?DO) 86 (LEAVE) 87 I 88 J 89 UNLOOP 90 ?BRANCH8 91 0= 92 2@ 93 BRANCH8 94 " G+
+S" > 95 " G+
 0 CONSTANT G-HOTCALLS      \ one-byte calls, at most
 -1 CONSTANT G-OP-BODIES     \ the format-10 words' bodies their opcode
 -1 CONSTANT G-OP-INLINE     \ ...placed among the primitives
@@ -26,8 +26,12 @@ S" > 93 " G+
 16 CONSTANT G-THREADS       \ the dictionary's hash threads
 0 CONSTANT G-HASHK         \ the chain hash's K (hashk; 0: kernel.4's hash)
 0 CONSTANT G-RTFUSE        \ the run-time fuser's tables filled (cv8-fuse.4's SUPER-TABLE, IMM-OPS)
-0 CONSTANT G-ESCAPE         \ escaped primitives: two bytes, ESC and a selector
+-1 CONSTANT G-ESCAPE         \ escaped primitives: two bytes, ESC and a selector
 G-LIST: G-ESC-PRIMS  \ the escaped primitives
+S" BYE OPEN-FILE CLOSE-FILE READ-LINE WRITE-LINE READ-FILE WRITE-FILE (SYSTEM) REPOSITION-FILE " G+
+S" FILE-POSITION DELETE-FILE FILE-SIZE SYSCALL (EXECVE) (WAITPID) (PIPE) (DUP2) (GETENV) (SETENV) " G+
+S" (SYS-EXIT) (CHDIR) (GETCWD) (SYS-ARGC) (SYS-ARG) (GETPID) (UNSETENV) ALLOCATE FREE RESIZE " G+
+S" (GETPWHOME) (GETFSIZE) (SETFSIZE) " G+
 0 CONSTANT G-VARSLOT        \ slot operands 2 or 3 bytes, high byte first; else 2, low first
 G-LIST: G-REBIND  \ the kernel's uses rebound to the overlays' words
 S" OPEN-FILE CLOSE-FILE WRITE-FILE ALLOCATE FREE " G+
@@ -44,20 +48,21 @@ G-LIST: G-ONCE  \ names only their first definition makes
 -1 CONSTANT G-TAG2          \ the two-bit tag: codes by the engine's map, calls 2-4 bytes, links 1-4
 0 CONSTANT G-T2WIDE        \ ...no 3-byte call: 0x80-0xBF one-byte codes
 G-LIST: G-T2-ONE  \ the engine's map: logical operation, one-byte code
-S" 0 0 1 1 2 2 3 3 4 4 71 5 68 6 124 7 69 8 70 9 92 10 89 11 65533 12 81 13 82 14 83 15 84 16 85 17 " G+
-S" 86 18 87 19 88 20 11 21 6 22 17 23 13 24 96 25 7 26 18 27 5 28 23 29 9 30 120 31 10 32 106 33 97 34 " G+
-S" 90 35 98 36 14 37 111 38 12 39 110 40 19 41 122 42 8 43 113 44 115 45 108 46 73 47 26 48 118 49 " G+
-S" 21 50 116 51 15 52 114 53 20 54 25 55 33 56 22 57 93 58 24 59 16 60 80 61 121 62 " G+
+S" 0 0 1 1 2 2 3 3 4 4 71 5 68 6 124 7 69 8 70 9 94 10 91 11 65533 12 65532 13 83 14 84 15 85 16 86 17 " G+
+S" 87 18 88 19 89 20 90 21 6 22 99 23 17 24 7 25 18 26 100 27 96 28 5 29 23 30 9 31 10 32 120 33 " G+
+S" 106 34 72 35 92 36 97 37 14 38 98 39 111 40 11 41 12 42 13 43 110 44 122 45 8 46 19 47 115 48 " G+
+S" 113 49 108 50 75 51 26 52 21 53 118 54 116 55 20 56 95 57 114 58 15 59 32 60 25 61 22 62 " G+
 G-LIST: G-T2-ESC  \ ...logical operation, escape selector
-S" 79 0 29 1 28 2 35 3 36 4 78 5 27 6 126 7 30 8 31 9 32 10 34 11 48 12 119 13 127 14 39 15 74 16 " G+
-S" 75 17 77 18 76 19 91 20 99 21 72 22 100 23 105 24 109 25 123 26 37 27 38 28 42 29 40 30 41 31 43 32 " G+
-S" 44 33 45 34 46 35 47 36 49 37 50 38 51 39 52 40 53 41 54 42 55 43 56 44 57 45 58 46 59 47 60 48 " G+
-S" 61 49 62 50 63 51 64 52 65 53 66 54 67 55 101 56 102 57 103 58 104 59 107 60 112 61 117 62 " G+
+S" 24 0 16 1 121 2 82 3 73 4 81 5 29 6 28 7 34 8 35 9 80 10 27 11 126 12 30 13 31 14 33 15 128 16 " G+
+S" 140 17 119 18 127 19 131 20 76 21 77 22 79 23 78 24 93 25 105 26 109 27 123 28 129 29 130 30 134 31 " G+
+S" 74 32 101 33 102 34 103 35 104 36 107 37 112 38 117 39 132 40 133 41 135 42 136 43 137 44 138 45 " G+
+S" 139 46 141 47 142 48 143 49 144 50 145 51 146 52 147 53 148 54 149 55 150 56 151 57 152 58 153 59 " G+
+S" 154 60 155 61 156 62 157 63 158 64 159 65 " G+
 -1 CONSTANT G-JIT           \ the lazy JIT (engine/jit.c): its opcode a tag-2 code
 1 CONSTANT G-JITIMG        \ 1: the outer interpreter's words given the JIT header
-0 CONSTANT G-JITDEAD       \ the gene jitdead: the JIT header the code alone, bodies four bytes (723)
+-1 CONSTANT G-JITDEAD       \ the gene jitdead: the JIT header the code alone, bodies four bytes (723)
 -1 CONSTANT G-JITX          \ --jitx: every code word in jit_wends
-0 CONSTANT G-GUARD-ABORT   \ the gene abortif: ABORT" guarded by ?BRANCH (sod16.guard_aborts; 714)
+-1 CONSTANT G-GUARD-ABORT   \ the gene abortif: ABORT" guarded by ?BRANCH (sod16.guard_aborts; 714)
 G-LIST: G-HOT-INLINE  \ calls inlined: caller callee k (the k-th call), as the translator chose them
 S" PARSE-WORD SOURCE 1 WORD PARSE-WORD 1 WORD HERE 1 WORD BL 1 INTERPRET FIND 1 ?STACK DEPTH 1 " G+
 S" ?STACK U> 1 C, HERE 1 REFILL SOURCE-ID 1 REFILL SOURCE-ID 2 " G+

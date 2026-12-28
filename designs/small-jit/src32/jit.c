@@ -166,10 +166,8 @@ struct jit_op { unsigned char ok, n, opnd; signed char k; unsigned char st[5]; }
 /* Iteration 344: an operand that fills the first literal hole - kinds 1-5, and with jitvar the slot
    kinds 8 and 9 (without them vf's literal took k, 0: a fetch from 0 - latent while no word with vf
    was translated). Without JITVAR the very expression it was. */
-/* the original tokens exactly - unparenthesized: a && b && (c && d) is another tree than a && b &&
-   c && d, and GCC compiled three of seed 55's JIT designs differently from it */
-#define JIT_LITOPND(o) o->opnd >= 1 && o->opnd <= 5
-#define JIT_BROPND(o) ((o)->opnd >= 6)
+#define JIT_LITOPND(o) (((o)->opnd >= 1 && (o)->opnd <= 5) || (o)->opnd >= 8)
+#define JIT_BROPND(o) ((o)->opnd == 6 || (o)->opnd == 7)   /* 690: a branch - 8 and 9 are jitvar's slots, not targets */
 #include "vm-jit-ops.h"                 /* jit_ops[], JIT_CODE: this design's */
 /*  Iteration 710, the gene jitdead (mechanism 9's V1', results/drafts/triz-706.md): the header is the JIT's code
  *  alone, [JIT] - no 4-byte field. The length is found as the converter finds a body's end (the first EXIT no branch
@@ -180,8 +178,7 @@ struct jit_op { unsigned char ok, n, opnd; signed char k; unsigned char st[5]; }
  *  becomes a NOOP (code 0): the bytecode intact, its callers re-pointed past it as before, and to native code it is
  *  what a field of 0 was. The run-time words' bodies are padded with NOOPs to four bytes (forth/cv8t-jitd.4), the
  *  image's (--jitimg) by the converter: the room is the body and the NOOPs after its end.  */
-#define JITDEAD 0
-#define JIT_HDR 5
+#define JIT_HDR 1
 #define JIT_NOPS ((int)(sizeof jit_ops / sizeof jit_ops[0]))
 #define T2_ESC  0xFFFE
 #define T2_NONE 0xFFFF
@@ -382,16 +379,21 @@ static int jit_inl1(UNS64 a, unsigned short *op, UNS64 *v) {
 static uint32_t jit_body(UNS64 w, UNS64 a, UNS64 end, int depth);
 /* Translate the word whose JIT opcode is at w. The native offset, or 0. */
 static int jit_deep;                    /* 490: a translation refused below the depth limit - its callers may try again */
-static uint32_t jit_word(UNS64 w, int depth) {
-    UNS64 end = w + 5 + (jit_ld32(w + 1) & 0x7FFFFFFFu);
-    uint32_t f, orig = jit_ld32(w + 1);
+/*  Iteration 710 (jitdead): w is being translated at depth i while jit_busy[i] is w - a call to it from below is to a
+ *  word not native meanwhile (the field's 0 did that); jit_rd[i]: its body and the NOOPs after it are under four
+ *  bytes - no room for the offset (the run-time words' and the image's are padded: never, but for a word laid
+ *  otherwise).  */
+static UNS64 jit_busy[JIT_DEPTH + 2]; static unsigned char jit_rd[JIT_DEPTH + 2];
+__attribute__((noinline)) static uint32_t jit_word(UNS64 w, int depth) {   /* not in the interpreter's loop: once a word */
+    uint32_t f; int i, d = depth > JIT_DEPTH ? JIT_DEPTH + 1 : depth;   /* past the limit jit_body refuses at once */
+    for (i = 0; i < d; i++) if (jit_busy[i] == w) return 0;
     if (!depth) jit_deep = 0;
-    JITNOTE(w, end);
-    jit_st32(w + 1, 0);                 /* meanwhile, and if it fails: not native */
-    f = jit_body(w, w + 5, end, depth);
-    if (f) jit_st32(w + 1, f);
-    else if (jit_deep && depth) jit_st32(w + 1, orig);   /* 490: refused for depth - left to translate again */
-    return f;
+    jit_busy[d] = w; jit_rd[d] = 0;
+    f = jit_body(w, w + 1, 0, depth);       /* one call: without jitx jit_body is inlined where it is called */
+    jit_busy[d] = 0;
+    if (f && !jit_rd[d]) { jit_st32(w + 1, f); BYTE(w) = (UNS8)JITN_CODE; return f; }
+    if (!(jit_deep && depth)) BYTE(w) = 0;             /* bytecode for good: a NOOP for the trigger */
+    return 0;                                          /* 490: refused for depth - its JIT code left, to translate again */
 }
 /*  Iteration 246, the gene jittail (results/price-jit-calls.md): a call to a
  *  native word whose next operation is EXIT - or a BRANCH, or a chain of them,
@@ -461,6 +463,13 @@ static uint32_t jit_body(UNS64 w, UNS64 a, UNS64 end, int depth) {
             case 5: arg[n] = (UNS64)(INT64)(int8_t)BYTE(a); a += 1; break;
             case 6: arg[n] = a + (UNS64)(INT64)(int8_t)BYTE(a); a += 1; break;
             case 7: arg[n] = a + (UNS64)(INT64)(int16_t)LD16(a); a += 2; break;
+            /* Iteration 342, the gene jitvar: a variable's slot - vf and vs (getstatic, putstatic) as
+               a literal of the address, then @ or ! - the address the engine's SLOT() makes */
+            case 8: arg[n] = jit_cbase + (UNS64)LD16(a); a += 2; break;   /* 590: SCALE 0 (TAG2) */
+            case 9: { UNS64 t_ = BYTE(a);       /* VARSLOT: two bytes, or three with the top bit */
+                if (t_ & 0x80) { t_ = ((t_ & 0x7F) << 16) | ((UNS64)BYTE(a + 1) << 8) | BYTE(a + 2); a += 3; }
+                else { t_ = (t_ << 8) | BYTE(a + 1); a += 2; }
+                arg[n] = jit_cbase + t_; } break;
             default: return 0;
             }
             if (JIT_BROPND(&jit_ops[L]) && arg[n] > far) far = arg[n];
@@ -469,6 +478,9 @@ static uint32_t jit_body(UNS64 w, UNS64 a, UNS64 end, int depth) {
     }
     if (a != end) return 0;
     at[n] = end;
+    {   UNS64 k_ = end - (w + 1);                        /* 710: the offset's room - the body's bytes, or the NOOPs */
+        if (k_ < 4 && jit_ld32(w + 1) >> (8 * k_)) jit_rd[depth] = 1;   /* after its EXIT (read by jit_word alone) */
+    }
     {   int d = 0;                      /* the return stack in order: never below the entry, at it at every EXIT */
         for (i = 0; i < n; i++) {
             if (opl[i] >= 0xFFFD) continue;      /* 474: a call, or a literal - jitdoes's PFA, the first operation - no return-stack effect */
@@ -484,10 +496,10 @@ static uint32_t jit_body(UNS64 w, UNS64 a, UNS64 end, int depth) {
     for (i = 0; i < n; i++) {           /* callees first: native, or no translation */
         uint32_t f;
         if (opl[i] != 0xFFFF || arg[i] == w) continue;
-        if (BYTE(arg[i]) == JIT_CODE) {
-            f = jit_ld32(arg[i] + 1);
-            if (f & 0x80000000u) f = jit_word(arg[i], depth + 1);
-        }
+        if (BYTE(arg[i]) == JIT_CODE) (void)jit_word(arg[i], depth + 1);   /* 710: then JITN, a NOOP, or still JIT (depth) */
+        if (BYTE(arg[i]) == (UNS8)JITN_CODE) f = jit_ld32(arg[i] + 1);    /* native */
+        else if (BYTE(arg[i]) == JIT_CODE || !BYTE(arg[i])) f = 0;         /* refused for depth, being translated - or a NOOP:
+                                                                              left bytecode, as a field of 0 was */
         else if (BYTE(arg[i]) == JIT_DOVAR) {         /* a variable: its address, a literal */
             arg[i] = (arg[i] + 5 + CELL_BYTES - 1) & ~(UNS64)(CELL_BYTES - 1); opl[i] = 0xFFFD; continue;   /* 460: a cell's alignment - 4 at 32 bits, as L_dovar's */
         }

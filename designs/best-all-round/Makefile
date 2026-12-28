@@ -4,9 +4,9 @@
 # `make forth-libc` the same design with the C library, for another little-endian 64-bit host (not the JIT designs: x86 code).
 # Run: ./forth image.img   (or ./forth32 image32.img). Names are upper case; BYE leaves. `make tight`: the
 # file exactly as measured (python3; the same loaded bytes, no section headers). Compiler and linker warnings
+CC32 = clang
 # about attributes and an RWX segment are expected.
 
-CC32 = clang
 CC = clang
 # DISPATCH: a jump of its own for every instruction. clang 18 and 20 give it without asking, 19, 22 and 23
 #   not, and run up to 1.8 times slower: asked of the compiler, left out where it does not know the options.

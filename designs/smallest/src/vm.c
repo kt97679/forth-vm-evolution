@@ -841,9 +841,7 @@ NOINLINE_IO static int t_fgetc(int fd) {
     return f->b[f->pos++];
 }
 
-NOINLINE_IO static void t_flush(void) {
-    if (t_olen) { full_write(1, t_obuf, (size_t)t_olen); t_olen = 0; }
-}
+static void t_flush(void) { }          /* its WRITE has no buffer (forth/file-sysc3.4) */
 
 /*  WRITE and READ - primitives 30 and 31, where EMIT and KEY were; the
  *  kernel builds EMIT, KEY and TYPE on them in Forth. The same buffers as

@@ -9,30 +9,32 @@ VARIABLE G-AT
 8 CONSTANT G-CELL          \ the target's cell, bytes
 G-LIST: G-OVERLAYS  \ after kernel.4, in this order
 S" cv8.4 cv8b.4 cv8b-kfast.4 cv8b-kinput.4 cv8b-klookup.4 cv8-fuse.4 cv8-fuse-loopall.4 " G+
-S" cv8-fuse-iplus.4 file-sysc.4 file-sysc2.4 file-sysc3.4 " G+
+S" cv8-fuse-iplus.4 cv8-fuse-const.4 file-sysc.4 file-sysc2.4 " G+
 G-LIST: G-FOLDS  \ the fold set: FOLD-BASE + place
-S" + = ! @ LSHIFT RSHIFT C@ C! AND OR XOR LIT < U< OVER DROP DUP SWAP ROT >R R> R@ NEGATE " G+
+S" + >R LIT DROP " G+
 0 CONSTANT G-SPEC          \ the specialisations: 1 small, 2 imm, 4 var, 8 tiny, 16 loc
 G-LIST: G-SUPERS  \ fused pairs: first second opcode
+S" @ + 105 R> DROP 106 + >R 107 " G+
 G-LIST: G-OPS10  \ format-10 operations: name opcode
-S" I+ 126 (FIND) 127 (>NUMBER) 96 THREAD-FIND 97 SCAN 98 SKIP 99 FILL 100 (PARSE) 101 HASH 102 " G+
-S" PLACE 103 (DO) 104 (LOOP) 105 (+LOOP) 106 (?DO) 107 (LEAVE) 108 I 109 J 110 <?BRANCH 111 UNLOOP 112 " G+
+S" I+ 126 (FIND) 127 (>NUMBER) 77 SCAN 78 SKIP 79 FILL 80 (PARSE) 81 HASH 82 PLACE 83 (DO) 84 " G+
+S" (LOOP) 85 (+LOOP) 86 (?DO) 87 (LEAVE) 88 I 89 J 90 UNLOOP 91 ?BRANCH8 92 0= 93 BRANCH8 94 " G+
+S" DUP?BRANCH8 95 <?BRANCH8 96 DUP+I 97 DUP<I 98 OVER?BRANCH 99 <?BRANCH 100 2@ 101 2! 102 > 103 " G+
+S" +! 104 " G+
 32 CONSTANT G-HOTCALLS      \ one-byte calls, at most
 -1 CONSTANT G-OP-BODIES     \ the format-10 words' bodies their opcode
-0 CONSTANT G-OP-INLINE     \ ...placed among the primitives
+-1 CONSTANT G-OP-INLINE     \ ...placed among the primitives
 -1 CONSTANT G-BSS           \ TIB, POCKET, INCLUDE-BUFFER past the image's end
 -1 CONSTANT G-THIN-HEADER   \ one empty thread head in the file
-32 CONSTANT G-THREADS       \ the dictionary's hash threads
+16 CONSTANT G-THREADS       \ the dictionary's hash threads
 0 CONSTANT G-HASHK         \ the chain hash's K (hashk; 0: kernel.4's hash)
 -1 CONSTANT G-RTFUSE        \ the run-time fuser's tables filled (cv8-fuse.4's SUPER-TABLE, IMM-OPS)
 0 CONSTANT G-ESCAPE         \ escaped primitives: two bytes, ESC and a selector
 G-LIST: G-ESC-PRIMS  \ the escaped primitives
 -1 CONSTANT G-VARSLOT        \ slot operands 2 or 3 bytes, high byte first; else 2, low first
 G-LIST: G-REBIND  \ the kernel's uses rebound to the overlays' words
-S" OPEN-FILE CLOSE-FILE WRITE-FILE ALLOCATE FREE WRITE READ READ-LINE BYE " G+
+S" OPEN-FILE CLOSE-FILE WRITE-FILE ALLOCATE FREE " G+
 G-LIST: G-HEADERLESS  \ no headers
-S" FS-BLK FS0 FS1 FS2 FS3 FS4 FS-DROP FS-WRITE FS-NL FS-MMAP FS-OFL FS-END FS-SAVED FS-P FS-EDIT? " G+
-S" FS-SEEKS? FS-BACK FS-UPTO-EDIT FS-ANY FS-LF FS-CR FS-SK FS-BIT FS-FORGET " G+
+S" FS-BLK FS0 FS1 FS2 FS3 FS4 FS-DROP FS-WRITE FS-NL FS-MMAP FS-OFL FS-END FS-SAVED " G+
 G-LIST: G-SKIP  \ definitions the translator drops
 0 CONSTANT G-CHAINORDER    \ each chain its most looked-up names first (layout.py --chainorder; 732, 736)
 G-LIST: G-CO-HOT  \ ...those names, and how often the held-out programs look each up

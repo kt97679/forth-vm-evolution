@@ -1,6 +1,6 @@
 # smallest
 
-A Forth system: one of the ten winning designs of forth-vm-evolution's search (design b374fcf1d4) - an engine in C and
+A Forth system: one of the ten winning designs of forth-vm-evolution's search (design c04bb82761) - an engine in C and
 its image, the Forth that runs on it. This directory stands alone: copy it anywhere, build and check it there;
 nothing outside it is read. GPLv2 only (LICENCE.md; the text: COPYING).
 
@@ -9,8 +9,6 @@ nothing outside it is read. GPLv2 only (LICENCE.md; the text: COPYING).
 - `make` - `./forth`, 8-byte cells, x86-64 Linux, no C library (its own runtime: src/rt-linux-*.c); needs clang. Run:
   `./forth image.img` - type Forth; names are upper case; `BYE` leaves.
 - `make forth32` - 4-byte cells (32-bit support: gcc-multilib); `./forth32 image32.img`.
-- Both are built with `-flto` - link-time optimisation: needs the linker's LLVM plugin, which Debian and Ubuntu
-  install with clang; found after the search, and timed on the project's machine. Without: `make FLAGS=`.
 - `make forth-libc` - the same design with the C library: another CPU, little-endian, 8-byte cells (64-bit ARM and
   RISC-V Linux checked: `make forth-libc CC=cc`); `./forth-libc image.img`.
 - `make forth-arm` - 4-byte cells, 32-bit ARM Linux (ARMv7, hard float), no C library; `./forth-arm image32.img`.

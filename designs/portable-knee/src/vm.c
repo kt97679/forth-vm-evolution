@@ -833,7 +833,9 @@ NOINLINE_IO static int t_fgetc(int fd) {
 }
 
 NOINLINE_IO static void t_flush(void) {
-    if (t_olen) { full_write(1, t_obuf, (size_t)t_olen); t_olen = 0; }
+    int n = t_olen;                    /* emptied first: guard_trap may flush again */
+    t_olen = 0;                        /* Iteration 783 (the owner): what cannot be written - a full disk - ends the run, */
+    if (full_write(1, t_obuf, n) < 0) { write_str(2, "relf: cannot write output\n"); _exit(74); }   /* said; it was lost, the status 0 */
 }
 
 /*  WRITE and READ - primitives 30 and 31, where EMIT and KEY were; the
@@ -1122,6 +1124,10 @@ L_x_ultbr8: { UNS64 a_ = DS1, b_ = DS0; dsp += 2 * CELL_BYTES;    /* U< ?BRANCH8
  *  (EQI then ?BRANCH: the immediate byte, then the offset). Each pair is
  *  compiled only in a design that has it (-DX_NEBR ..., from lab/evolve),
  *  so no other engine changes - unused code moves GCC's layout too.  */
+L_x_nebr:   { UNS64 a_ = DS1, b_ = DS0; dsp += 2 * CELL_BYTES;      /* <> ?BRANCH, - ?BRANCH */
+              if (a_ != b_) ip += 2; else ip += (int16_t)LD16(ip); } NEXT();
+L_x_nebr8:  { UNS64 a_ = DS1, b_ = DS0; dsp += 2 * CELL_BYTES;
+              if (a_ != b_) ip += 1; else ip += (int8_t)BYTE(ip); } NEXT();
 /*  Iteration 33: DUP ?BRANCH and OVER ?BRANCH - the test KEEPS its value:
  *  5.8-6.2% and 0.5-0.8% of the front designs' image dispatches
  *  (lab/evolve/regprice.py), which the pairs could not fuse - ?BRANCH

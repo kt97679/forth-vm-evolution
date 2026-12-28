@@ -215,7 +215,6 @@ static UNS64 *wordtab;          /* absolute body addresses, malloc'd */
                         a reservation of MEMMAX, committed as touched, that never moves - so it can grow
                         past MEMSIZE (addresses are absolute everywhere: a moved block would break them) */
 #define MEMMAX (256u << 20)   /* within the jail's 1 GB of address space, and tag 2's 1 GB call reach */
-#define DSKEW 0   /* Iteration 183: bytes the data stack starts lower - its top cells' page offsets apart from the return stack's (4K aliasing) */
 
 /*
  *  Macroses for memory access. Plain native access, both cell- and
@@ -258,12 +257,8 @@ typedef UNS64 __attribute__((aligned(1), may_alias)) UNS64U;
  *  runaway recursion and runaway loops both. Measured on fib.4, which
  *  is call- and push-dense by construction: see PROGRESS.md's
  *  Iteration 151 entry for the numbers.  */
-#define PUSH(x)  do { dsp -= CELL_BYTES;                              \
-                      if (dsp < dsp_limit) stack_fault(0);            \
-                      DS0 = x; } while (0)  /* pushes x to data stack  */
-#define RPUSH(x) do { rp -= CELL_BYTES;                               \
-                      if (rp < rp_limit) stack_fault(1);              \
-                      RS = x; } while (0)   /* pushes x to return stack*/
+#define PUSH(x)  do { dsp -= CELL_BYTES; DS0 = x; } while (0)
+#define RPUSH(x) do { rp -= CELL_BYTES; RS = x; } while (0)
 
 /*
  *  VM memory. +(CELL_BYTES-1) is necessary to be able to allocate
@@ -271,14 +266,8 @@ typedef UNS64 __attribute__((aligned(1), may_alias)) UNS64U;
  *  native word access.
  */
 
-/*  GUARD: catch stack overflow with an unreadable page below each
- *  stack instead of a compare on every push. The checks cost 5-6% of
- *  run time (measured); a guard page costs nothing in the loop and is
- *  exact rather than probabilistic. Needs an MMU, so a target without
- *  one (MSP430) builds with GUARD=0 and keeps the checks.  */
-#define GUARD 0   /* 1: guard pages. See PROGRESS.md 206 - one
-                    * tests/diff case (tilde) regresses, not yet diagnosed. */
 #include <sys/mman.h>
+#include <signal.h>
 #define PAGE 4096
 /* Iteration 738, the data layout's step 2: the return stack's region STK_PAD bytes past its RSTACK_BYTES (1 KB more
  * return stack), so the chunk ends that far into a page - engine/data-layout.ld lays the small variables right after
@@ -311,10 +300,10 @@ static UNS64  g_ip, g_rp, g_dsp;
 #undef VMREGS
 #if REGPIN == 1
 #elif REGPIN == 2
+#define VMREGS register UNS64 ip asm("r12") = g_ip; register UNS64 rp asm("r13") = g_rp; \
+               register UNS64 dsp asm("r14") = g_dsp; UNS64 t; const UNS64 dsp_limit = g_dsp_limit, rp_limit = g_rp_limit;
+#define TOSREG "r15"
 #else
-#define VMREGS register UNS64 ip asm("r15") = g_ip; register UNS64 rp asm("r14") = g_rp; \
-               register UNS64 dsp asm("rbx") = g_dsp; UNS64 t; const UNS64 dsp_limit = g_dsp_limit, rp_limit = g_rp_limit;
-#define TOSREG "r12"
 #endif
 #endif
 
@@ -411,40 +400,61 @@ static void write_str(int fd, const char *s) {
  *  Status 70 (EX_SOFTWARE) rather than 1, so a test harness can tell
  *  an engine fault from a Forth-level ABORT.
  */
-
-/*  Iteration 252: a fault handler in every engine, not only the guard gene's.
- *  A runaway pointer (0 @) killed 114 of seed 46's 127 front designs with a
- *  bare SIGSEGV, and those whose output waited in a buffer for a pipe or a
- *  file lost it. This one flushes it (t_flush: the engine's buffer and, at
- *  fsys 4-5, the Forth side's), reports, and exits 70 as guard_trap does; the
- *  guard gene adds the guard pages, the handler's own stack, and the messages
- *  that say which stack.  */
+/*  One unreadable page below each stack. The data stack's guard sits
+ *  below its floor; the return stack's sits between the two stacks, so
+ *  a return-stack overflow traps instead of quietly eating the data
+ *  stack. Both are inside mem, so nothing else has to move.  */
+static UNS64 g_dguard, g_rguard, g_ctop;
+static char g_altstack[16384];   /* the handler's own stack: a C-stack overflow leaves none */
 static void t_flush(void);
-static void fault_trap(int sig) {
-    (void)sig;
+/*  Iteration 119 (the ANS tests found it, results/forth-collection.md): which
+ *  stack, which way - a stack meets its guard at the page's near edge. The
+ *  data stack UNDERFLOWS into the bottom of the return stack's guard (it
+ *  starts right below it), the return stack overflows into its top; the data
+ *  stack overflows into the top of its own guard, the dictionary grows into
+ *  its bottom. Called "return stack overflow" before, for a data stack
+ *  underflow. And the output written so far is flushed first - it was lost -
+ *  and the status is 70, an engine fault, as stack_fault's.  */
+static void guard_trap(int sig, siginfo_t *si, void *uc) {
+    UNS64 a = (UNS64)(uintptr_t)si->si_addr;
+    const char *m = "relf: segmentation fault (not a stack guard)\n";
+    (void)sig; (void)uc;
+    if (a >= g_rguard && a < g_rguard + PAGE)
+        m = a < g_rguard + PAGE / 2 ? "relf: data stack underflow\n" : "relf: return stack overflow\n";
+    else if (a >= g_dguard && a < g_dguard + PAGE)
+        m = a >= g_dguard + PAGE / 2 ? "relf: data stack overflow\n" : "relf: dictionary full\n";
+    else if (a < g_ctop && a > g_ctop - (64u << 20))   /* below main's frame: the C stack -  */
+        m = "relf: native (C) stack overflow\n";        /* the JIT's native words call on it */
     t_flush();
-    write_str(2, "relf: segmentation fault\n");
-    exit(70);
+    write_str(2, m);
+    _exit(70);
 }
-#if RTLIB
-/*  Without the C library (engine/rt-linux-*.c): the runtime's rt_fault fills the
- *  kernel's struct itself - sigaction's general conversion cost ~300 bytes.  */
-void rt_fault(void (*h)(int));
-#define install_fault_trap() rt_fault(fault_trap)
-#else
-#include <signal.h>
-static void install_fault_trap(void) {
+/*  The regions, top down:
+ *      [rfloor, MEMSIZE)        return stack
+ *      [rfloor - PAGE, rfloor)  GUARD - return stack overflow
+ *      [dfloor, rfloor - PAGE)  data stack
+ *      [dfloor - PAGE, dfloor)  GUARD - data stack overflow (and the
+ *                               dictionary growing up into the stacks)
+ *  The two guard pages come out of the data stack, so the stacks stay
+ *  where they were and only the usable data depth shrinks by 8 KB. */
+static void install_guards(UNS8 *b) {
+    UNS64 dfloor = STK_END - RSTACK_BYTES - STK_PAD - DSTACK_BYTES;   /* the stacks' top: their own chunk with STACKSEP */
+    UNS64 rfloor = STK_END - RSTACK_BYTES - STK_PAD;
+    (void)b;
     struct sigaction sa;
-    sa.sa_handler = fault_trap;
+    stack_t ss;
+    ss.ss_sp = g_altstack; ss.ss_size = sizeof g_altstack; ss.ss_flags = 0;
+    sigaltstack(&ss, (stack_t *)0);
+    g_ctop = (UNS64)(uintptr_t)&ss;
+    mprotect((void *)(uintptr_t)(rfloor - PAGE), PAGE, PROT_NONE);
+    mprotect((void *)(uintptr_t)dfloor, PAGE, PROT_NONE);
+    g_dguard = dfloor; g_rguard = rfloor - PAGE;
+    sa.sa_sigaction = guard_trap;
     sigemptyset(&sa.sa_mask);
-#if X_JIT
-#else
-    sa.sa_flags = 0;
-#endif
+    sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
     sigaction(SIGSEGV, &sa, (struct sigaction *)0);
     sigaction(SIGBUS, &sa, (struct sigaction *)0);
 }
-#endif
 
 /*  Iteration 257: the engine's opens, through rt_open where the runtime is
  *  linked - three arguments, no va_list: the C library's variadic open made
@@ -795,7 +805,6 @@ static int  t_olen = 0;
  *  file-scope statics.  */
 #define NOINLINE_IO __attribute__((noinline))
 #define FBUFN  8
-#define FBUFSZ 4096
 /*  Iteration 225: the slots' state together, their buffers apart. With each
     buffer inside its slot, t_fslot's scan of the fd fields touched one page a
     slot - 8 pages (32 KB) at 4 KB buffers, the first time any file was read -
@@ -846,7 +855,9 @@ NOINLINE_IO static int t_fgetc(int fd) {
 }
 
 NOINLINE_IO static void t_flush(void) {
-    if (t_olen) { full_write(1, t_obuf, (size_t)t_olen); t_olen = 0; }
+    int n = t_olen;                    /* emptied first: guard_trap may flush again */
+    t_olen = 0;                        /* Iteration 783 (the owner): what cannot be written - a full disk - ends the run, */
+    if (full_write(1, t_obuf, n) < 0) { write_str(2, "relf: cannot write output\n"); _exit(74); }   /* said; it was lost, the status 0 */
 }
 
 /*  WRITE and READ - primitives 30 and 31, where EMIT and KEY were; the
@@ -936,7 +947,7 @@ static void virtual_machine(void) {
 /*  Iteration 206, fsys 3: WRITE, READ, READ-LINE and BYE too (forth/file-
  *  sysc3.4: unbuffered, no read-ahead from what cannot seek) - the engine's
  *  I/O is then SYSCALL alone.  */
-#define FSX3(l) DSP(L_nosys)
+#define FSX3(l) DSP(l)
     static const int dispatch_o[] = {
         DSP(L_noop), DSP(L_exit), DSP(L_lit), DSP(L_branch), DSP(L_0branch), DSP(L_drop),
         DSP(L_dup), DSP(L_swap), DSP(L_rot), DSP(L_over), DSP(L_cfetch), DSP(L_fetch),
@@ -959,6 +970,7 @@ static void virtual_machine(void) {
         DSP(L_lit8), DSP(L_lit8x),
         [0x7C] = DSP(L_lit64), [0x7D] = DSP(L_esc),
 #include "vm-fold-table.h"
+#include "vm-super-table.h"
 #include "vm-ops10-table.h"
     };
     static const void *dispatch[sizeof dispatch_o / sizeof dispatch_o[0]];
@@ -1075,12 +1087,18 @@ L_x_ultbr8: { UNS64 a_ = DS1, b_ = DS0; dsp += 2 * CELL_BYTES;    /* U< ?BRANCH8
  *  (lab/evolve/regprice.py), which the pairs could not fuse - ?BRANCH
  *  carries an operand. Nothing popped; compiled only where a design has
  *  them, as Iteration 12's.  */
+L_x_dupbr:   if (DS0) ip += 2; else ip += (int16_t)LD16(ip); NEXT();        /* DUP ?BRANCH   */
+L_x_dupbr8:  if (DS0) ip += 1; else ip += (int8_t)BYTE(ip); NEXT();         /* DUP ?BRANCH8  */
+L_x_overbr:  if (DS1) ip += 2; else ip += (int16_t)LD16(ip); NEXT();        /* OVER ?BRANCH  */
+L_x_overbr8: if (DS1) ip += 1; else ip += (int8_t)BYTE(ip); NEXT();         /* OVER ?BRANCH8 */
 /*  Iteration 34: DUP 0= ?BRANCH kept - jumps when the top is NOT zero, and
  *  keeps it (3.4-4.3%) - and SWAP n + : ( a b -- b a+n ), ADDI's immediate
  *  (3.7-5.0%; lab/evolve/regprice.py).  */
 /*  Iteration 176, the hybrid's keeping forms: an operation on the top with an
  *  immediate, the top kept - DUP n + and DUP n < (fib's DUP -1 + and DUP 2 <),
  *  one dispatch for three. results/price-hybrid.md.  */
+L_x_dupaddi: PUSH(DS1 + (UNS64)(INT64)(int8_t)BYTE(ip)); ip += 1; NEXT();                 /* DUP n + */
+L_x_duplti: PUSH(-(UNS64)((INT64)DS1 < (INT64)(int8_t)BYTE(ip))); ip += 1; NEXT();         /* DUP n < */
 /*  Iteration 50: FILL and CMOVE, the kernel's byte loops (12-14 dispatches a
  *  byte in Forth; CMOVE 5-7% of kernel, parse and corpus), as opcodes - a
  *  byte at a time, ascending, as the loops: CMOVE's overlap behaves the same.  */
@@ -1090,9 +1108,6 @@ L_x_fill:  { UNS64 c_ = DS0, u_ = DS1, a_ = DS2; dsp += 3 * CELL_BYTES;         
  *  dictionary's walk along one thread (forth/cv8b-kfast.4): count, then the
  *  bytes (NAME=?), then the link back - NEXT-NFA8's three forms. ~20
  *  dispatches a candidate word in Forth; 37-63% of kernel, parse, corpus.  */
-L_x_threadfind: { UNS64 nb_ = DS0, a_ = DS1; dsp += CELL_BYTES;
-             NAME_WALK(a_, nb_);                    /* Iteration 316: bfind; 402: either walk, one macro */
-             DS0 = a_; } NEXT();
 /*  Iteration 54: the input side - SCAN and SKIP ( c-addr u c --- c-addr' u' ),
  *  the kernel's character loops, and TABS>BL ( c-addr u --- ), REFILL's tab
  *  loop (forth/cv8b-kinput.4): a character at a time, as the loops; the
@@ -1445,6 +1460,7 @@ L_resize: /* a-addr u --- a-addr' ior */
 }
 #define EXITNEXT() do { ip = RS; rp += CELL_BYTES; NEXT(); } while (0)
 #include "vm-fold-bodies.h"
+#include "vm-super-bodies.h"
 
 }
 
@@ -1476,10 +1492,19 @@ int main(int argc, char **argv) {
     load_image(argv[1]);
     g_ip = (UNS64)(uintptr_t)base;
     g_rp = STK_END;
-    install_fault_trap();
-    g_dsp = STK_END - RSTACK_BYTES - STK_PAD - CELL_BYTES - DSKEW;
+    install_guards(base);
+    /*  Below the return stack's guard page, not below the return stack.
+     *  TWO cells of slack, not one: with TOS caching dsp sits one cell
+     *  ABOVE the logical top, so with one cell the empty stack would
+     *  put dsp exactly on the guard and any NOS read would trap. */
+    g_dsp = STK_END - RSTACK_BYTES - STK_PAD - PAGE - 2 * CELL_BYTES
+            - 64 * CELL_BYTES - DSKEW;   /* Iteration 119: slack for a shallow underflow -
+                                    ?STACK reports it after the word, as without
+                                    the guard ("Stack error DROP"); only a
+                                    runaway one reaches the guard page */
     g_rp_limit  = STK_END - RSTACK_BYTES - STK_PAD;
     g_dsp_limit = STK_END - RSTACK_BYTES - STK_PAD - DSTACK_BYTES
+                  + PAGE
                   ;
     CELL(g_dsp) = g_ip;
     virtual_machine();

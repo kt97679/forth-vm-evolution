@@ -1,6 +1,6 @@
 # least-memory
 
-A Forth system: one of the ten winning designs of forth-vm-evolution's search (design 3e9b44e9b3) - an engine in C and
+A Forth system: one of the ten winning designs of forth-vm-evolution's search (design 382a9a13a9) - an engine in C and
 its image, the Forth that runs on it. This directory stands alone: copy it anywhere, build and check it there;
 nothing outside it is read. GPLv2 only (LICENCE.md; the text: COPYING).
 
