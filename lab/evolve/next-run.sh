@@ -344,7 +344,15 @@ if [ -z "${NEXT_RUN_DETACHED:-}" ]; then
     # A later step of the chain comes back here detached, with PERF_HOLD_START set.
     # Iteration 786: a prebuiltarm line needs clang's ARMv7 builds here - without lld 784's chain left out 85 of its 100
     # designs and said so in no step; refused before the chain exists
-    if [ -z "${NEXT_RUN_CHAIN:-}" ] && sed -n '/^[^#]/p' "$REMOTES_FILE" 2> /dev/null | grep -q ' prebuiltarm '; then
+    # Iteration 790: but not a line whose engines came with the bundle (--ready DIR) - those must be of these sources
+    if [ -z "${NEXT_RUN_CHAIN:-}" ]; then
+        for d in $(sed -n '/^[^#]/s/.* --ready \([^ ]*\).*/\1/p' "$REMOTES_FILE" 2> /dev/null); do
+            [ -s "$d/designs.json" ] && [ -s "$d/bins.tar.gz" ] || die "$REMOTES_FILE names $d, and its engines are not there"
+            [ "$(cat "$d/sources" 2> /dev/null)" = "$(git rev-parse HEAD:engine HEAD:forth HEAD:tools HEAD:lab/evolve/evolve.py)" ] \
+                || die "the engines in $d were built from other sources than this commit's (notebook/drafts/arm-ready.sh makes them again)"
+        done
+    fi
+    if [ -z "${NEXT_RUN_CHAIN:-}" ] && sed -n '/^[^#]/p' "$REMOTES_FILE" 2> /dev/null | grep -v ' --ready ' | grep -q ' prebuiltarm '; then
         python3 lab/evolve/xcheck.py --arm-test || die "$REMOTES_FILE asks for ARM engines this laptop cannot build: install lld (Gentoo: llvm-core/lld) and start again"
     fi
     # Iteration 314: the chain's directory made before anything is left behind it - perf-hold

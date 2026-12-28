@@ -33,6 +33,10 @@
 # cross-built here for ARMv7 (xcheck.py --arm; lld, libc6-dev-armhf-cross, libgcc-13-dev-armhf-cross installed), shipped;
 # s6 and the GCC designs built there, by the host's GCC - every ARM engine without the C library (rt-linux-armv7.c).
 #
+# Iteration 790 (the owner: one command, not a script beside it): --ready DIR in a line's options - nothing sampled or built
+# here: DIR (from the repository's top) has the line's designs.json and bins.tar.gz, made before the bundle was
+# (notebook/drafts/arm-ready.sh), so a laptop without lld measures clang's ARM engines too. next-run.sh checks them at the start.
+#
 # Never costs the chain: whatever fails is a line in CHAIN/steps and the next host goes on.
 # SSH and SCP may name stand-ins (the tests), and REMOTES_FILE the hosts' file (Iteration 379).
 set -u
@@ -141,10 +145,12 @@ start)
             [ -s "$R/$host-$frm/designs.json" ] || { note "$CHK" "FAILED - its pair $host-$frm sampled nothing"; continue; }
             opts=$(printf ' %s' $opts | sed "s| --from $frm| --ids $R/$host-$frm/designs.json|") ;;
         esac
+        rdy=; case " $opts " in *" --ready "*) rdy=$(printf '%s\n' $opts | awk 'p {print; exit} $1 == "--ready" {p = 1}') ;; esac   # 790
         set -- --n "$n" $opts
         case $how in prebuilt|prebuilt32|prebuilt64) set -- "$@" --bundle "$H/bins.tar.gz" ;;
             prebuiltarm) set -- "$@" --bundle "$H/bins.tar.gz" --arm ;; esac   # Iteration 570: clang's ARMv7 engines, built here
-        (cd "$REPO" && python3 lab/evolve/xcheck.py --sample "$rep" "$H/designs.json" "$@") > "$H/sample.log" 2>&1 \
+        if [ -n "$rdy" ]; then cp "$REPO/$rdy/designs.json" "$REPO/$rdy/bins.tar.gz" "$H/" > "$H/sample.log" 2>&1
+        else (cd "$REPO" && python3 lab/evolve/xcheck.py --sample "$rep" "$H/designs.json" "$@") > "$H/sample.log" 2>&1; fi \
             || { note "$CHK" "FAILED - the sample (remote/$CHK/sample.log)"; continue; }
         w=$(sed -n 's/^xcheck: WARNING - //p' "$H/sample.log" | head -n 1); [ -z "$w" ] || note "$CHK" "WARNING - $w (remote/$CHK/sample.log)"   # 786
         rm -rf "$REPO"/build/evolve/xcheck-b-* "$REPO/build/evolve/xcheck-bundle"
