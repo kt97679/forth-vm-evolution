@@ -1,6 +1,6 @@
 # best-all-round
 
-A Forth system: one of the winning designs of forth-vm-evolution's search (design 945a2e06af) - an engine in C and
+A Forth system: one of the winning designs of forth-vm-evolution's search (design 9f746f70eb) - an engine in C and
 its image, the Forth that runs on it. This directory stands alone: copy it anywhere, build and check it there;
 nothing outside it is read. GPLv2 only (LICENCE.md; the text: COPYING).
 

@@ -184,12 +184,12 @@ which the interpreter masks off, now says that a child is new; the translator cl
 1,024 in the function's own frame, 24 KB for each word that waits for another's translation. Where the compiler touches every page of a frame
 (`-fstack-clash-protection`, Gentoo's and Ubuntu GCC's default) all of it became real. Now the operations of all the words waiting stand on one stack, in
 records of 24 bytes, as many pages as they take; a jump on to code not yet laid holds the jump that waits before it, so the
-tables of offsets and patches went too. best-all-round 296 KB to 152, small-jit 228 to 148 on the VM with that option; the machine code the same to the byte. The
+tables of offsets and patches went too. best-all-round 296 KB to 152, small-jit 228 to 148 on the VM with that option; on the Ryzen 308 to 152 and 236 to 144 (794). The machine code is the same to the byte. The
 gene `jitfew` (713), which had made the frame short for 450 bytes of engine, is retired.
 
 **What else relf's translator had** (792), priced one by one with the code laid at four places (where code falls moves a small program by up to 20 %, a tight
 loop twofold): a loop's step and limits held in registers - `+LOOP` had written its step to the stack and read it back - and `C!` of a
-number, taken; loop heads aligned, the gene `jithead` (0; 16, 32 or 64 bytes); not taken, as nothing was measured: more than five
+number, taken; loop heads aligned, the gene `jithead` (0; 16, 32 or 64 bytes; best-all-round has 32 since Iteration 794, 1.2 % +/- 0.4 % faster on the two x86 machines with it); not taken, as nothing was measured: more than five
 items held, the loop's limit in a register, an addition by `lea`, `D+` in registers, two items kept at joins (faster and slower by 10 %, 270 bytes), a mask tested
 for its flags alone (half a per cent for 190 bytes). Words of up to 16 operations laid in line is the best length: 8 loses 2-14 %, 32 gains nothing.
 

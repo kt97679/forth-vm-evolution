@@ -78,9 +78,10 @@ last=$(echo "$ss" | tail -n 1)
   echo
   cat "$O/pick.out"; } > "$F"
 cp "$O/pick.json" "$D/followup-pick-seed$N.json"         # 617: the next follow-up's PICK (portable-followup.py)
-python3 lab/evolve/followup-roles.py "$C" "$K" --roles "$ROLES" --handoff "${HANDOFF:-$NB/results/handoff-relf-657.md}" \
+X=; ls "$K"/s[0-9]*/rage*.out.json > /dev/null 2>&1 || X=--x86      # 794: no Tegra line ran - the two x86 classes alone
+python3 lab/evolve/followup-roles.py "$C" "$K" $X --roles "$ROLES" --handoff "${HANDOFF:-$NB/results/handoff-relf-657.md}" \
     ${PRED:+--predictions "$PRED"} > "$O/roles.txt" 2>&1 || die "followup-roles.py ($O/roles.txt)"   # 5.
-python3 lab/evolve/followup-roles.py "$C" "$K" --roles "$ROLES" --handoff "${HANDOFF:-$NB/results/handoff-relf-657.md}" --gain \
+python3 lab/evolve/followup-roles.py "$C" "$K" $X --roles "$ROLES" --handoff "${HANDOFF:-$NB/results/handoff-relf-657.md}" --gain \
     > "$O/gain.txt" 2>&1 || die "followup-roles.py --gain ($O/gain.txt)"                     # 6. (616) the rule after the follow-up
 { echo; echo "the pick: $F (OUT/pick.json); its set:"; grep '^| [0-9]' "$O/pick.out" | cut -c1-160 | head -n 16
   echo; cat "$O/roles.txt"; echo; cat "$O/gain.txt"; } >> "$S"
