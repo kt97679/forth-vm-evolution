@@ -170,7 +170,9 @@ operations (five items, two at 32 bits), a loop's index in one, a comparison in 
 address inside the instruction that uses it; lay short words in place of their calls.
 
 One file of about 650 lines for the 1,750 of `jit.c`, `spn-stencils.c` and `spn-markers.c`; no compiler's output is read, so its code does not
-depend on the compiler's version. It holds every table gene at 1 and knows nothing of `jitfuse`, `jittail`, `jitrp`, `jitret`,
+depend on the compiler's version. Measured (791; the Ryzen and the i7, 26 designs): the best takes 30 % less time on x86-64 and 22 % less on
+x86-32 than the best of the stencils' JIT, designs/best-all-round. Not smaller in memory: 228-308 KB on the Ryzen for the 172-296 of the designs
+before it, though 172-192 for 172-256 on the VM - why is not known. It holds every table gene at 1 and knows nothing of `jitfuse`, `jittail`, `jitrp`, `jitret`,
 `jitk`, `jitfew`, `jitdead`, `jitos`. Its limits: the engine linked below 2 GB (static, or `-no-pie`), and the dictionary there too, so
 that an address is an operand; x86 only. The stencils' JIT stays: its engine is 6 KB smaller, small-jit's.
 

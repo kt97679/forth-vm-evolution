@@ -332,10 +332,10 @@ static uint32_t jit_ksig(UNS64 w) {
 }
 static uint32_t *jit_kslot(UNS64 w) {
     unsigned h = (unsigned)((w * 0x9E3779B97F4A7C15ULL) >> 56), n;
-    uint32_t sg = jit_ksig(w);
+    uint32_t sg = jit_ksig(w); int made = 0;
     for (n = 0; n < JIT_KN; n++, h = (h + 1) % JIT_KN) {
         if (jit_k[h].w == w) {
-            if (jit_k[h].sig != sg && jit_k[h].f != 1) { jit_k[h].sig = sg; jit_k[h].f = 0x80000000u; }   /* 515: another word now */
+            if ((jit_k[h].sig != sg || made) && jit_k[h].f != 1) { jit_k[h].sig = sg; jit_k[h].f = 0x80000000u; }   /* 515: another word now */
             return &jit_k[h].f;
         }
         if (!jit_k[h].w) { jit_k[h].w = w; jit_k[h].sig = sg; jit_k[h].f = 0x80000000u; return &jit_k[h].f; }

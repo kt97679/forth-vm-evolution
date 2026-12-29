@@ -2,7 +2,7 @@
 """lab/evolve/appsize-check.py [--quick] [--out FILE] - evolve.py's rec['app'] checked against genapps.py (Iteration 677:
 step 0 of results/drafts/search-reopen-plan-677.md - the size score counts the code the selection's four apps lay).
 
- 1. The same binaries: genapps.py --sizes on s6 and the ten designs of designs/ (their engines, the self-built images
+ 1. The same binaries: genapps.py --sizes on s6 and the designs of designs/ (their engines, the self-built images
     since 676), and evolve.py's app_size() on the same files - every app's code equal, byte for byte, at both widths.
  2. The search's own images: each design built by evolve.build() from its record's genome - the translator's image, the
     one the records measure - app_size() at both widths, beside results/generic-apps-674.md's table (designs/ held the

@@ -5,7 +5,7 @@
 # all but those designs/TRANSLATOR-BUILT names, if any: their images are the converter's. Each designs/NAME stands
 # alone (Iteration 774): its Makefile reads nothing outside it - this one only runs theirs.
 
-DESIGNS = fastest-x86-64 fastest-x86-32 best-all-round small-jit portable-fastest portable-arm portable-knee portable-small least-memory smallest
+DESIGNS = best-all-round small-jit portable-fastest portable-arm portable-knee portable-small least-memory smallest
 PORTABLE = portable-fastest portable-arm portable-knee portable-small least-memory smallest
 
 all: $(DESIGNS)

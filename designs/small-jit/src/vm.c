@@ -38,6 +38,7 @@ static long sysc_i386(long n)
 #endif
 #include <unistd.h>
 #include <sys/mman.h>
+#define JITGEN 0         /* Iteration 789: 1, the JIT that makes its code (jitgen.c) */
 #include <pwd.h>
 #include <sys/resource.h>
 #include <fcntl.h>
@@ -275,7 +276,7 @@ static inline UNS64 bf_walk(UNS64 a, UNS64 nb) {    /* THREAD-FIND: the nfa whos
  * constants change (x86: no byte; 32-bit ARM: +4, the end is no longer one immediate - results/drafts/data-layout2-738.txt). */
 #define STK_PAD 1024
 static UNS8 stackmem[RSTACK_BYTES + STK_PAD + DSTACK_BYTES] __attribute__((aligned(PAGE)));   /* the stacks' own chunk */
-static UNS8 *mem;                                                  /* the dictionary: mmap'd at load */
+static UNS8 *mem;                                                  /* the dictionary: mmap'd at load - below 2 GB with jitgen (789): an address is then an operand of its code */
 #define STK_END ((UNS64)(uintptr_t)stackmem + RSTACK_BYTES + STK_PAD + DSTACK_BYTES)
 
 /*
@@ -687,7 +688,7 @@ static void load_image(const char *name) {
     }
 
     mem = (UNS8 *)mmap(NULL, MEMMAX, PROT_READ | PROT_WRITE,
-                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | (CELL_BYTES == 4 ? MAP_32BIT : 0), -1, 0);
+                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | (CELL_BYTES == 4 || JITGEN ? MAP_32BIT : 0), -1, 0);
     if (mem == (UNS8 *)MAP_FAILED) { write_str(2, "no room for the dictionary\n"); _exit(1); }
     base = (UNS8*)(((UNS64)(uintptr_t)mem + CELL_BYTES - 1)
                     & ~(UNS64)(CELL_BYTES - 1));

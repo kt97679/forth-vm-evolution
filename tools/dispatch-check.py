@@ -7,7 +7,7 @@ engines the search builds (lab/evolve/evolve.py, taildup), without LTO and with 
 by clang 18 is 126 (118 before 787). Without clang: said, no failure. Exit 1 on a failure. Run by tools/run-tests.sh."""
 import json, os, re, shutil, subprocess, sys, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LEAST, NAMES = 105, ('portable-fastest', 'portable-knee', 'portable-small', 'fastest-x86-64')
+LEAST, NAMES = 105, ('portable-fastest', 'portable-knee', 'portable-small', 'best-all-round')
 if not shutil.which('clang'): print('  %-17s -      no clang here' % 'dispatch'); sys.exit(0)
 def jumps(f, bits=64):
     """the indirect jumps of an engine; one without section headers (elf_tight.py's) disassembled as plain bytes"""

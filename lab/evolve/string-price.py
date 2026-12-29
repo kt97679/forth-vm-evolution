@@ -9,7 +9,7 @@ layout (a call to a colon word where a design's kernel may lay an opcode, so its
 from the built change's). Both versions end their definitions at the same 256-byte boundary, so the program starts at
 the same address. Not the kernel's own strings - the image's - which move with the change itself. ABORT" is not in
 the seven. Needs build/genapps/sizes-work-CELLS (genapps.py --sizes makes it; this runs it on s6 for it).
-On s6 and the ten designs of designs/. Writes FILE (default build/genapps/string-price-CELLS.json); prints a table."""
+On s6 and the designs of designs/. Writes FILE (default build/genapps/string-price-CELLS.json); prints a table."""
 import json, os, re, subprocess, sys
 HERE_ = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(os.path.dirname(HERE_))
 a = sys.argv[1:]; CELLS = int(a[a.index('--cells') + 1]) if '--cells' in a else 8

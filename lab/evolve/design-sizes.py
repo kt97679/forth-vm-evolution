@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""lab/evolve/design-sizes.py OUT.json [OLD.json] - s6 and the ten designs of designs/ built as the search builds them
+"""lab/evolve/design-sizes.py OUT.json [OLD.json] - s6 and the designs of designs/ built as the search builds them
 (evolve.build() from each record's genome: the translator's image), at both widths: the engine's bytes, the image's,
 the four applications' code (app_size(), the size score's since 678) and the total. With OLD, a table of the change.
 For a kernel or converter change measured before and after on every design and s6 (the plan's step 1, Iteration 681)."""

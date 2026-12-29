@@ -11,7 +11,7 @@ complexity. A mechanism is kept only if it earns its place by measurement.
 
 ## Quick start - a working Forth
 
-    make             # the ten winning designs of the search, from source (x86-64 Linux)
+    make             # the eight winning designs of the search, from source (x86-64 Linux)
     make test
     designs/portable-knee/forth designs/portable-knee/image.img
 

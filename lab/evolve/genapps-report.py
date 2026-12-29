@@ -7,7 +7,7 @@ speed on the selection's workloads) with these."""
 import json, math, os, statistics, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DESIGNS = ['smallest', 'least-memory', 'portable-small', 'portable-knee', 'portable-arm', 'portable-fastest',
-           'best-all-round', 'small-jit', 'fastest-x86-64', 'fastest-x86-32']
+           'best-all-round', 'small-jit']
 def gmean(xs): return math.exp(sum(math.log(x) for x in xs) / len(xs))
 def ranks(xs):
     o = sorted(range(len(xs)), key=lambda i: xs[i]); r = [0] * len(xs)

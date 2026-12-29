@@ -16,8 +16,6 @@ genes: FLAGS is for the older ones."""
 import json, os, re, sys
 FLAGS = {
     'smallest': ('-flto', 'link-time optimisation: needs the linker\'s LLVM plugin, which Debian and Ubuntu install with clang'),
-    'fastest-x86-64': ('-fno-unroll-loops -fno-tree-vectorize -fno-tree-slp-vectorize', 'smaller, and no slower'),
-    'fastest-x86-32': ('-fno-pie', 'the engine is linked at a fixed address: smaller, and no slower'),
 }
 ONE = ('smallest',)       # one dispatch for the whole engine, by its genes: nothing to copy
 TAILDUP = '-mllvm -tail-dup-pred-size=9999 -mllvm -tail-dup-succ-size=9999'      # lab/evolve/evolve.py's TAILDUP
@@ -33,7 +31,10 @@ def dispatch(mk, name):
         m = re.match(r'\t\$\((CC|CC32|CCARM)\) ', l)
         if m and rule:
             v = m.group(1); done += ' -c ' not in l; L = ' -flto' in l and ' -c ' not in l; lto |= L      # 786: an object of the recipe is no build
-            out[i] = '\t$(%s) $(call DISPATCH%s,$(%s)) %s' % (v, 'L' * L, v, l[m.end():])
+            # 791: exported by a clang that evolve.py gives the options itself (19, 22, 23): they stand in the command too, and
+            # GCC refuses them there - only the call has them
+            rest = re.sub(' +', ' ', l[m.end():].replace(TAILDUP, '').replace(TAILDUPL, '')).lstrip()
+            out[i] = '\t$(%s) $(call DISPATCH%s,$(%s)) %s' % (v, 'L' * L, v, rest)
     if done < 3: sys.exit('design-flags: %s - %d of its commands found' % (name, done))
     at = out.index('CC = clang')
     out[at + 1:at + 1] = ['# DISPATCH: a jump of its own for every instruction. clang 18 and 20 give it without asking, 19, 22 and 23',

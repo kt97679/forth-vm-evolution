@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """lab/evolve/genapps.py [--rounds R] [--sizes] [--cells 8|4] [--systems A,B] [--apps A,B] [--out FILE] - generic applications
-on the ten designs and on outside Forths (Iteration 674: step 1 after relf's report - measure application code
+on the designs and on outside Forths (Iteration 674: step 1 after relf's report - measure application code
 generically, relf's shell left out of it).
 
 The lab scores a design's size as its engine and its 9 KB kernel image, and its speed on workloads whose hot code is
 mostly the kernel's or a few lines long; an application compiled at run time - most of any real image - is never
 scored. This measures it, on seven generic programs: the lab's own sim16, gc16, scan and evo (the selection's apps),
 wordfreq and minif (held out), and Ertl's brainless (held out; a chess program, 128 KB of source). Each runs on:
-s6 (the lab's hand-made top stage), the ten designs of designs/ (their Makefiles' engines, image.img), relf's CV8 at
+s6 (the lab's hand-made top stage), the designs of designs/ (their Makefiles' engines, image.img), relf's CV8 at
 vendor/relf/UPSTREAM's commit (relf64, cc -O2 as relf builds it, and relfasm64, relf's assembler engine) on relf's
 own kernel64.img, and gforth-fast (0.7.3 here). With --cells 4: s6, the designs' forth32 and image32.img, relf32.
 
@@ -31,7 +31,7 @@ HERE_ = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(os.pa
 sys.path.insert(0, os.path.join(HERE_, 'appbench')); from fold import fold
 sys.path.insert(0, HERE_); import appsize    # Iteration 677: the size count, shared with evolve.py
 DESIGNS = ['smallest', 'least-memory', 'portable-small', 'portable-knee', 'portable-arm', 'portable-fastest',
-           'best-all-round', 'small-jit', 'fastest-x86-64', 'fastest-x86-32']
+           'best-all-round', 'small-jit']
 # name: (files, benchmark call, the result's line) - the calls about 2/5 of appbench.py's (about a second on the
 # knee); a result must be the same on every system (s6's, the first)
 APPS = {'sim16': ('sim16.fth', '25 BENCH', r'SIM16 SIEVE \d+ FIB \d+ STEPS \d+'),

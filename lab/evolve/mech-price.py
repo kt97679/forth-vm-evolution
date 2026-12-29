@@ -14,7 +14,7 @@ t = open(__import__('nbpath').results('generic-apps-674.md')).read()   # 768: th
 tab = t[t.index('| construct | s6'):].split('\n\n')[0].split('\n')
 cols = [c.strip() for c in tab[0].strip('|').split('|')][1:]
 cost = {r.strip('|').split('|')[0].strip(): dict(zip(cols, (float(x) for x in r.strip('|').split('|')[1:]))) for r in tab[2:]}
-SYS = ['s6', 'smallest', 'portable-knee', 'small-jit', 'fastest-x86-64']
+SYS = ['s6', 'smallest', 'portable-knee', 'small-jit', 'best-all-round']
 FOUR, HELD = ('sim16', 'gc16', 'scan', 'evo'), ('wordfreq', 'minif', 'brainless')
 SM = ('shellmix',) if 'shellmix' in C else ()      # 685: relf 953's, relfsh's mix (the selection's fifth since 686)
 def n(progs, k): return sum(C[p][k] for p in progs)
@@ -29,7 +29,7 @@ def saved(s, progs):
       '5 n + - = as one op': n(progs, 'imm') * (c('5 +') - cost['5 +']['relf64']),
       "8 address literals in 5 bytes ([']; TO)": n(progs, 'tick') * (c("['] DUP") - cost["['] DUP"]['relfasm64'])
                                                  + n(progs, 'to') * (c('TO a VALUE') - cost['TO a VALUE']['relfasm64']),
-      '9 no JIT header (5 bytes a definition)': n(progs, 'defs') * 5.0 if s in ('small-jit', 'fastest-x86-64', 'best-all-round', 'fastest-x86-32') else 0.0}
+      '9 no JIT header (5 bytes a definition)': n(progs, 'defs') * 5.0 if s in ('small-jit', 'best-all-round') else 0.0}
 rows = {}
 for s in SYS:
     for progs, tag in ((FOUR, 'four'), (HELD, 'held')) + (((SM, 'sm'),) if SM else ()):

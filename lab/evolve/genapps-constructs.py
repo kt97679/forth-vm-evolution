@@ -17,7 +17,7 @@ CONSTANT, VARIABLE, VALUE and CREATE each counting itself (a definition through 
 import argparse, json, os, re, shutil, subprocess, sys
 HERE_ = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(os.path.dirname(HERE_))
 DESIGNS = ['smallest', 'least-memory', 'portable-small', 'portable-knee', 'portable-arm', 'portable-fastest',
-           'best-all-round', 'small-jit', 'fastest-x86-64', 'fastest-x86-32']
+           'best-all-round', 'small-jit']
 ap = argparse.ArgumentParser(usage=__doc__.split('\n')[0])
 ap.add_argument('--cells', type=int, default=8, choices=(8, 4)); ap.add_argument('--systems', default='')
 ap.add_argument('--out', default=''); ap.add_argument('--census', default='')

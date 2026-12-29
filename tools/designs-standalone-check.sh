@@ -1,12 +1,12 @@
 #!/bin/sh
 # tools/designs-standalone-check.sh [NAME...] - each design's directory stands alone (Iteration 774, the owner: each
-# winning design in its own directory, self-hosted, usable without forth-vm-evolution). Each designs/NAME (default all
-# ten) copied alone into an empty directory, then there: no `..` path and no absolute path into a repository in its
+# winning design in its own directory, self-hosted, usable without forth-vm-evolution). Each designs/NAME (default
+# all) copied alone into an empty directory, then there: no `..` path and no absolute path into a repository in its
 # Makefile or scripts; make (forth), make forth32, make test (every engine built), make tight; make forth-libc where its
 # Makefile has it; make selfhost selfhost32 where it has them (a design TRANSLATOR-BUILT names has none - said); make
 # forth-arm for a clang design without the JIT, run under qemu-arm when there is one (a GCC design's is built on the ARM
 # host by its own GCC - said, not built). One line a design; exit 1 if any failed. As the build user, from the top.
-# About a minute a design (the self-hosting): run it detached for all ten.
+# About a minute a design (the self-hosting): run it detached for all.
 set -u
 cd "$(dirname "$0")/.." || exit 1
 NAMES=${*:-$(cd designs && for d in */; do [ -f "$d/record.json" ] && echo "${d%/}"; done)}

@@ -13,11 +13,10 @@ HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(os.pat
 U = '-fno-unroll-loops -fno-vectorize -fno-slp-vectorize'
 FLAGS = {
     # documented switches only: LLVM's own (-mllvm ...) come and go with its versions, and a design builds anywhere
-    'fastest-x86-64': U, 'best-all-round': U, 'portable-fastest': U,
+    'best-all-round': U, 'portable-fastest': U,
     'portable-small': '-fno-guess-branch-probability',
     'least-memory': '-fno-pie -fno-ivopts -fno-align-jumps -fno-align-labels',
     'smallest': '-flto',
-    'fastest-x86-32': '-fno-pie',        # its 4-byte build has it already: that column is the control, about 1
 }
 A = sys.argv[1:]
 def opt(n, d):

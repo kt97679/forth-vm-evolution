@@ -1,6 +1,6 @@
 /*
  *  vm.c - the engine of the Forth system in this directory (README.md): it loads image.img, the compiled Forth, and runs
- *  its byte code - a computed-goto interpreter and a JIT compiler, jit.c, with the few operations that must be C.
+ *  its byte code - a computed-goto interpreter and a JIT compiler, jitgen.c, with the few operations that must be C.
  *
  *  RelF - Relative Forth, based on SOD32 by L.C. Benschop. Copyright 2001 - 2005, Kirill Timofeev, kt97679@gmail.com.
  *  The program is released under the GNU General Public License version 2 (COPYING). There is NO WARRANTY.
@@ -250,7 +250,16 @@ static inline UNS64 bf_walk(UNS64 a, UNS64 nb) {    /* THREAD-FIND: the nfa whos
  *  at -O2; -Os takes 400-800 bytes off a JIT engine (results/price-stencils-
  *  bloom.md). The stencils it copies are compiled apart (spn-stencils.c),
  *  untouched; translation speed is the trade evolution weighs.  */
-#include "jit.c"        /* JIT.md (Iteration 80): SPN's stencils, read, copied and patched */
+#if defined(__clang__)
+#pragma clang attribute push (__attribute__((minsize)), apply_to = function)
+#include "jitgen.c"
+#pragma clang attribute pop
+#else
+#pragma GCC push_options
+#pragma GCC optimize ("Os")
+#include "jitgen.c"
+#pragma GCC pop_options
+#endif
 
 /*
  *  Macroses for stack access
@@ -285,7 +294,7 @@ static inline UNS64 bf_walk(UNS64 a, UNS64 nb) {    /* THREAD-FIND: the nfa whos
  * constants change (x86: no byte; 32-bit ARM: +4, the end is no longer one immediate - results/drafts/data-layout2-738.txt). */
 #define STK_PAD 1024
 static UNS8 stackmem[RSTACK_BYTES + STK_PAD + DSTACK_BYTES] __attribute__((aligned(PAGE)));   /* the stacks' own chunk */
-static UNS8 *mem;                                                  /* the dictionary: mmap'd at load */
+static UNS8 *mem;                                                  /* the dictionary: mmap'd at load - below 2 GB with jitgen (789): an address is then an operand of its code */
 #define STK_END ((UNS64)(uintptr_t)stackmem + RSTACK_BYTES + STK_PAD + DSTACK_BYTES)
 
 /*
@@ -699,7 +708,7 @@ static void load_image(const char *name) {
     }
 
     mem = (UNS8 *)mmap(NULL, MEMMAX, PROT_READ | PROT_WRITE,
-                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | (CELL_BYTES == 4 ? MAP_32BIT : 0), -1, 0);
+                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | (CELL_BYTES == 4 || JITGEN ? MAP_32BIT : 0), -1, 0);
     if (mem == (UNS8 *)MAP_FAILED) { write_str(2, "no room for the dictionary\n"); _exit(1); }
     base = (UNS8*)(((UNS64)(uintptr_t)mem + CELL_BYTES - 1)
                     & ~(UNS64)(CELL_BYTES - 1));
@@ -975,7 +984,7 @@ static void jit_unwind(UNS64 rp, UNS64 dsp, UNS64 ip) {
     __builtin_longjmp(o->tb, 1);
 }
 #define JIT_PAST(rp_) (jit_lv && (UNS64)(rp_) > jit_lv->rp)
-static spn_st SPN_CC jit_leave(cell *sp, cell tos) {
+HELPER spn_st jit_leave(cell *sp, cell tos) {
     jit_lsp = sp; jit_ltos = tos;
     {   /* 672: the interpreter whose sentinel this was: the innermost one, unless rp moved past its sentinel */
         struct jit_lvl *o = jit_lv; UNS64 rp_ = JIT_RP_GET();

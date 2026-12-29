@@ -379,7 +379,7 @@ else printf '  %-12s FAIL   %s\n' resume "$(printf '%s' "$out" | tail -1 | cut -
 if out=$(python3 "$ROOT/lab/evolve/test-alive.py" 2>&1); then printf '  %-12s ok     %s\n' alive "$(printf '%s' "$out" | tail -1 | cut -c19-110)"
 else printf '  %-12s FAIL   %s\n' alive "$(printf '%s' "$out" | grep FAIL | head -1 | cut -c1-110)"; FAILED=1; fi
 # Iteration 677: rec['app'] (the four applications' code in the size) is genapps.py's count - s6 both ways and the
-# planted changes (appsize-check.py --quick; the ten designs at both widths and the resume guard: without --quick).
+# planted changes (appsize-check.py --quick; the designs at both widths and the resume guard: without --quick).
 if out=$(python3 "$ROOT/lab/evolve/appsize-check.py" --quick 2>&1); then printf '  %-12s ok     %s\n' appsize "$(printf '%s' "$out" | tail -1 | cut -c16-110)"
 else printf '  %-12s FAIL   %s\n' appsize "$(printf '%s' "$out" | grep -v PASS | tail -1 | cut -c1-110)"; FAILED=1; fi
 # Iteration 628: remote-checks.sh's clean - each host's fve-xcheck emptied after a chain (test-remote-clean.sh).
@@ -627,7 +627,8 @@ echo "a dispatch jump of its own for every instruction, by this clang (tools/dis
 python3 "$ROOT/tools/dispatch-check.py" "$SH/alone" || rc=1
 echo "code compiled at run time fuses only the design's pairs (tools/pair-table-check.py - 784):"
 python3 "$ROOT/tools/pair-table-check.py" | grep -v "^pinned" ; [ "${PIPESTATUS[0]}" = 0 ] || rc=1
-nd=$(ls "$SH"/*.rc 2> /dev/null | wc -l); [ "$nd" -eq 10 ] || { printf '  %-17s FAIL   %s of 10 designs checked\n' designs "$nd"; rc=1; }
+nd=$(ls "$SH"/*.rc 2> /dev/null | wc -l); nw=$(ls "$ROOT"/designs/*/record.json | wc -l)     # 791: eight since; whatever designs/ has
+[ "$nd" -eq "$nw" ] && [ "$nw" -gt 0 ] || { printf '  %-17s FAIL   %s of %s designs checked\n' designs "$nd" "$nw"; rc=1; }
 P=$SH/plant; mkdir -p "$P/in" && cp -r "$ROOT/designs/smallest" "$P/in/"     # 774: the design alone - it needs nothing beside it
 printf '#!/bin/sh\nexit 70\n' > "$P/in/smallest/forth"; chmod +x "$P/in/smallest/forth"      # 781: an engine built long ago, as above
 cp -r "$P/in/smallest" "$P/" && make -s -C "$P/smallest" clean > /dev/null 2>&1
