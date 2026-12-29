@@ -33,7 +33,7 @@ SECTIONS
     *(.bss.t_fbb .bss.g_altstack)
     *(.bss.jit_ic .bss.jit_st .bss.jit_k .bss.map .bss.map.* .bss.*.map)
     *(.bss.jn_w .bss.jn_end .bss.jp_w .bss.jp_at .bss.jp_t .bss.jp_l)
-    *(.bss.nat .bss.fx)                 /* 791: jitgen.c's - an operation's native offset, the jumps to patch */
+    *(.bss.g_ops .bss.jit_oo)           /* 792: the words' operations as they are translated, taken from the start */
     *(.bss.buf .bss.buf.* .bss.*.buf .bss.dir .bss.dir.* .bss.*.dir)
     *(.bss.tw_ .bss.tw_.* .bss.*.tw_ .bss.tc_ .bss.tc_.* .bss.*.tc_)
     *(.bss.prof .bss.pair .bss.trip .bss.callc .bss.ipc .bss.rcnt .bss.rtgt .bss.tr_*)

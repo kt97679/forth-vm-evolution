@@ -63,6 +63,12 @@ static const UNS8 jit_esc[256] = {
 };
 #define JIT_MEM (1u << 20)           /* the code's room: reserved, touched as used */
 #define JIT_MAXOPS 1024              /* a longer word stays bytecode */
+#ifndef JITHEAD
+#define JITHEAD 0                    /* the gene jithead: a loop's head at a multiple of 16, 32 or 64 bytes - a short loop across a line of the processor's can run at half speed */
+#endif
+#ifndef JIT_START
+#define JIT_START 16                 /* where the first word's code goes: lab/evolve/jit-heads.py moves it, to tell a design from its luck */
+#endif
 /* a function or a variable the assembly below names: kept, and by its own name, under -flto too */
 #if defined(__clang__)
 #define ASMREF __attribute__((used))
@@ -76,7 +82,7 @@ static const UNS8 jit_esc[256] = {
 #endif
 #define HELPER ASMREF __attribute__((force_align_arg_pointer)) ENTER      /* called from native code */
 ASMREF unsigned char *jit_mem;
-static uint32_t jit_used = 16;            /* offsets 0 and 1 mean: not native; 8 is the sentinel's */
+static uint32_t jit_used = JIT_START;     /* offsets 0 and 1 mean: not native; 8 is the sentinel's */
 static UNS8 jit_sentinel[5];
 ASMREF ucell jit_rp;                      /* the return stack where C and native code meet */
 static void **jit_tb; static cell *jit_tsp;
@@ -242,6 +248,7 @@ static void store(int op) {
     int b, r; cell o;
     know(2); uncc(); b = adr(vn - 1, &o);
     if (op == 0x89 && isnum(vn - 2)) { rm(0xC7, 0, b, o); b4(S2.o); vn -= 2; return; }
+    if (op == 0x88 && isnum(vn - 2)) { rm(0xC6, 0, b, o); b1((int)S2.o); vn -= 2; return; }
     if (op == 0x88 && !X64) { ld(vn - 2, AX); r = AX; } else r = rv(vn - 2);
     rm(op, r, b, o); vn -= 2;
 }
@@ -253,7 +260,6 @@ static void shift(int k) {
 }
 static void noix(void) { int i; for (i = 0; i < vn; i++) if (v[i].b == IX) own(i); }
 static void unloop(void) { noix(); rm(0x8B, IX, RPR, 0); lea(RPR, RPR, 2 * W); }
-static void do_(void) { lea(RPR, RPR, -2 * W); rm(0x89, IX, RPR, 0); rm(0x89, AX, RPR, W); mov(IX, DX); }
 static void pend(int s) {                             /* what waited, now that s follows it */
     int p = g_pend, r;
     g_pend = 0;
@@ -308,14 +314,23 @@ __asm__(".text\n" G_NAMES
 "g_ummod: test %ecx,%ecx; jz 2b; cmp %ecx,%edx; jb 3f; push %eax; mov %edx,%eax; xor %edx,%edx; div %ecx; pop %eax; 3: div %ecx; ret\n"
 "g_fill: push %edi; mov 4(%ebx),%edi; mov (%ebx),%ecx; mov %esi,%eax; mov 8(%ebx),%esi; add $12,%ebx; test %ecx,%ecx; jle 4f; rep stosb; 4: pop %edi; ret\n");
 #endif
-/* jumps between a word's operations: back known, on to be patched */
-static uint32_t nat[JIT_MAXOPS + 1];
-static struct { uint32_t at; int to; } fx[JIT_MAXOPS]; static int nfx;
+/* an operation: where it is; where its code is, an offset in jit_mem - before it is laid the last jump to it that waits, 1 none,
+   2 none and a loop's head, 0 nothing jumps to it; its number; the return stack's depth; what I or R@ is really, S_RFETCH or S_I, or RF_NOEXIT, its EXIT
+   left out; its operand. A word's operations stand on one stack, those of a word its caller waits for above the caller's: as
+   many pages as they take (792: they were an array of 1024 in each call's frame, 24 KB, and where the compiler probes a frame
+   every page of it was touched) */
+struct g_op { uint32_t at, nat; unsigned short l; signed char d; UNS8 rf; UNS64 x; };
+#define RF_NOEXIT 255
+#define JIT_OPROOM (4 * JIT_MAXOPS)
+static struct g_op g_ops[JIT_OPROOM], *g_o = g_ops;      /* g_o: the word's own */
 static int g_i, g_dead;
+/* a jump between a word's operations: back known, on patched as its target is laid - till then it holds the one that waits before it */
 static void jump(int cc, int t) {
-    if (t <= g_i) { cell d = (cell)(jit_mem + nat[t] - (gp + 2)); if (d >= -128) { b1(cc < 0 ? 0xEB : 0x70 | cc); b1((int)d); return; } }
+    uint32_t *q = &g_o[t].nat; cell e = (cell)*q; int back = t <= g_i;
+    if (back) { e -= (cell)(gp - jit_mem) + 2; if (e >= -128) { b1(cc < 0 ? 0xEB : 0x70 | cc); b1((int)e); return; } }
     if (cc < 0) b1(0xE9); else { b1(0x0F); b1(0x80 | cc); }
-    fx[nfx].at = (uint32_t)(gp - jit_mem); fx[nfx++].to = t; gp += 4;
+    if (back) e -= cc < 0 ? 3 : 4; else *q = (uint32_t)(gp - jit_mem);
+    b4(e);
 }
 static void call(const UNS8 *to, int op) { flush(); rel(op, to); canon(); if (op == 0xE9) g_dead = 1; }
 static void prim(int s, cell k, int t) {
@@ -351,10 +366,12 @@ static void prim(int s, cell k, int t) {
     case S_FROMR: case S_RFETCH: case S_J: uncc(); room(); r = getr();
         rm(0x8B, r, RPR, 0); if (s == S_FROMR) lea(RPR, RPR, W); push(r, 0); break;
     case S_I: uncc(); push(IX, 0); break;
-    case S_DO: if (!X64) flush(); know(2); uncc(); ld(vn - 1, DX); ld(vn - 2, AX); vn -= 2; noix(); do_(); break;
-    case S_QDO: flush(); mov(DX, TOS); rm(0x8B, AX, SPR, 0); rm(0x8B, TOS, SPR, W); lea(SPR, SPR, 2 * W); rr(0x3B, AX, DX); jump(4, t); do_(); break;
+    case S_DO: case S_QDO: if (!X64) flush();
+        know(2); uncc(); ld(vn - 1, DX); ld(vn - 2, CX); vn -= 2; noix();
+        if (s == S_QDO) { flush(); rr(0x3B, CX, DX); jump(4, t); }
+        lea(RPR, RPR, -2 * W); rm(0x89, IX, RPR, 0); rm(0x89, CX, RPR, W); mov(IX, DX); break;
     case S_LOOP: flush(); rr(0xFF, 0, IX); rm(0x3B, IX, RPR, W); jump(5, t); unloop(); break;
-    case S_PLOOP: know(1); uncc(); r = isnum(vn - 1); k = T.o; if (!r) { flush(); mov(DX, TOS); } vn--; flush();
+    case S_PLOOP: know(1); uncc(); r = isnum(vn - 1); k = T.o; if (!r) { if (!X64) flush(); ld(vn - 1, DX); } vn--; flush();
         mov(AX, IX); rm(0x2B, AX, RPR, W); rr(0x1BA, 7, AX); b1(8 * W - 1);     /* index less limit, the sign turned: it overflows as it crosses */
         if (r) { alui(0, IX, k); alui(0, AX, k); } else { rr(3, IX, DX); rr(3, AX, DX); }
         jump(1, t); unloop(); break;
@@ -448,7 +465,7 @@ static int g_last(int L) { const struct jit_op *o; if (L < 0 || L >= O_LIT) retu
 /* the image's words, which have no header: their native code, by address and a hash of their bytes - after MARKER
    another word may stand where one stood. f: the offset, 0 bytecode, 1 being translated, the top bit: not yet */
 #define JIT_KN 256
-static struct { UNS64 w; uint32_t f, sig; } jit_k[JIT_KN];
+static struct { uint32_t w, f, sig; } jit_k[JIT_KN];
 static uint32_t jit_ksig(UNS64 w) {
     UNS64 a = w, far = 0, x, a0; uint32_t h = 2166136261u; int n, L;
     for (n = 0; n < JIT_MAXOPS; n++) {
@@ -466,8 +483,8 @@ static uint32_t *jit_kslot(UNS64 w) {
        says a child is new - cleared here, once it is in the table */
     if (JIT_DODOES >= 0 && BYTE(w) == (UNS8)JIT_DODOES && BYTE(w + 1) & 0x80) { BYTE(w + 1) &= 0x7F; made = 1; }
     for (n = 0; n < JIT_KN; n++, h = (h + 1) % JIT_KN) {
-        if (jit_k[h].w && jit_k[h].w != w) continue;
-        if (!jit_k[h].w || ((jit_k[h].sig != sg || made) && jit_k[h].f != 1)) { jit_k[h].w = w; jit_k[h].sig = sg; jit_k[h].f = 0x80000000u; }
+        if (jit_k[h].w && jit_k[h].w != (uint32_t)w) continue;
+        if (!jit_k[h].w || ((jit_k[h].sig != sg || made) && jit_k[h].f != 1)) { jit_k[h].w = (uint32_t)w; jit_k[h].sig = sg; jit_k[h].f = 0x80000000u; }
         return &jit_k[h].f;
     }
     return 0;
@@ -509,15 +526,14 @@ static uint32_t g_find(UNS64 w, int depth) {          /* a word's native offset,
     if (BYTE(w) == JIT_CODE) { f = jit_ld32(w + 1); return f & 0x80000000u ? jit_word(w, depth) : f; }
     if (!(k = jit_kslot(w))) return 0;
     if (*k & 0x80000000u) { *k = 1; f = jit_body(w, w, 0, depth); k = jit_kslot(w); *k = !f && jit_deep && depth ? 0x80000000u : f; }
-    return *k;
+    return *k & 0x80000000u ? 0 : *k;                 /* 792: refused for its depth, not yet, is no code either: its caller had jumped there */
 }
 HELPER spn_st jit_exec(cell *sp, cell tos, cell xt) {
     UNS64 w = (UNS64)(ucell)xt; uint32_t f = BYTE(w) == JIT_DOVAR ? 0 : g_find(w, 0);
     if (f > 1 && BYTE(w) != JIT_CODE) { ucell *c = jit_ic[w % JIT_NIC]; c[0] = (ucell)w; memcpy(&c[1], (const void *)(ucell)(w + 1), sizeof c[1]); c[2] = (ucell)(jit_mem + f); }
     return f > 1 ? g_in(f, sp, tos) : jit_interp(sp, tos, xt);
 }
-struct g_op { UNS64 at, x; unsigned short l; signed char tg, rf, d; };      /* an operation: where, its operand, its number; a target; I or R@ as the other, -1 its EXIT left out; the return stack's depth */
-static int g_at(const struct g_op *o, int n, UNS64 a) { int k; for (k = 0; k < n && o[k].at != a; k++) ; return k; }
+static int g_at(const struct g_op *o, int n, UNS64 a) { int k; for (k = 0; k < n && o[k].at != (uint32_t)a; k++) ; return k; }
 static int g_tail(int k, int n, const struct g_op *o) {   /* is EXIT all that comes from k on */
     int hops = 0;
     while (k < n && hops++ < 8) {
@@ -527,12 +543,12 @@ static int g_tail(int k, int n, const struct g_op *o) {   /* is EXIT all that co
     }
     return 0;
 }
-#define PSEUDO ((UNS64)-1)           /* where an operation is that the bytecode has not: no branch lands on it */
-static struct g_op *g_new(struct g_op *p, UNS64 at, int l, UNS64 x) { p->at = at; p->x = x; p->l = (unsigned short)l; p->tg = p->rf = p->d = 0; return p; }
+#define PSEUDO 0xFFFFFFFFu           /* where an operation is that the bytecode has not: no branch lands on it */
+static void g_new(struct g_op *p, UNS64 at, int l, UNS64 x) { p->at = (uint32_t)at; p->nat = 0; p->x = x; p->l = (unsigned short)l; p->d = 0; p->rf = 0; }
 static uint32_t jit_body(UNS64 w, UNS64 a, UNS64 end, int depth) {
-    struct g_op o[JIT_MAXOPS + INL + 1]; UNS64 far = 0, tx[INL + 1]; unsigned short tmp[INL + 1];
-    signed char ls[16]; int n = 0, i, j, k, L, d = 0, live = 1, ln = 0; uint32_t f, off;
-    if (depth > JIT_DEPTH) { jit_deep = 1; return 0; }
+    struct g_op *const o = g_o; UNS64 far = 0, tx[INL + 1]; unsigned short tmp[INL + 1];
+    signed char ls[16]; int n = 0, i, j, k, L, d = 0, live = 1, ln = 0; uint32_t f, off, at;
+    if (depth > JIT_DEPTH || o > g_ops + JIT_OPROOM - JIT_MAXOPS) { jit_deep = 1; return 0; }
     if (!jit_init()) return 0;
     if (!end && a == w && w >= jit_cbase)
         for (i = 0; i < JIT_NWENDS; i++) if (jit_wends[i][0] == w - jit_cbase) end = jit_cbase + jit_wends[i][1];
@@ -590,7 +606,7 @@ static uint32_t jit_body(UNS64 w, UNS64 a, UNS64 end, int depth) {
         if (JIT_BROPND(&jit_ops[o[i].l])) {
             k = g_at(o, n, o[i].x);
             if (k == n || (o[k].d && o[k].d != d + 1)) return 0;
-            o[k].d = (signed char)(d + 1); o[k].tg = 1;
+            o[k].d = (signed char)(d + 1); if (k <= i) o[k].nat = 2; else if (!o[k].nat) o[k].nat = 1;
         }
     }
     for (i = 0; i < n; i++) {                         /* the callees first: laid in, native, a cold one by the helper - or this word stays bytecode */
@@ -602,13 +618,13 @@ static uint32_t jit_body(UNS64 w, UNS64 a, UNS64 end, int depth) {
             memmove(o + i + k, o + i + 1, (size_t)(n - i - 1) * sizeof o[0]);
             n += k - 1;
             for (j = 0; j < k; j++, i++) {
-                if (j) { o[i].at = PSEUDO; o[i].tg = 0; }
+                if (j) { o[i].at = PSEUDO; o[i].nat = 0; }
                 o[i].x = tx[j]; o[i].l = tmp[j]; o[i].rf = 0;
-                if (tmp[j] < O_LIT && tmp[j] & 0x4000) { o[i].l ^= 0x4000; o[i].rf = -1; }
+                if (tmp[j] < O_LIT && tmp[j] & 0x4000) { o[i].l ^= 0x4000; o[i].rf = RF_NOEXIT; }
             }
             i--; continue;
         }
-        f = g_find(o[i].x, depth + 1);
+        g_o = o + n; f = g_find(o[i].x, depth + 1); g_o = o;
         if (f < 2) {
             static const short cold[] = { JIT_W_COLD };
             for (j = 0; cold[j] != (short)(o[i].x - jit_cbase) || o[i].x - jit_cbase > 32767; ) if (++j == (int)(sizeof cold / sizeof cold[0])) return 0;
@@ -618,27 +634,28 @@ static uint32_t jit_body(UNS64 w, UNS64 a, UNS64 end, int depth) {
     }
     off = (jit_used + 15) & ~15u;
     if (off + 128 * (uint32_t)n + 64 > JIT_MEM) return 0;
-    gp = jit_mem + off; nfx = 0; g_dead = 0; g_pend = 0; canon();
+    gp = jit_mem + off; g_dead = 0; g_pend = 0; canon();
     for (i = 0; i < n; i++) {
         const struct jit_op *q = &jit_ops[o[i].l]; int lit, t = 0;
         g_i = i;
-        if (o[i].tg) { if (!g_dead) { pend(0); flush(); } canon(); g_dead = 0; }
-        nat[i] = (uint32_t)(gp - jit_mem);
+        if ((f = o[i].nat)) { if (!g_dead) { pend(0); flush(); } canon(); g_dead = 0; }
+        if (JITHEAD && f == 2) for (k = (int)(-(ucell)gp & (JITHEAD - 1)); k--; ) b1(k & 3 ? 0x66 : 0x90);       /* NOOPs of up to four bytes */
+        o[i].nat = (uint32_t)(gp - jit_mem);
+        for (; f > 2; f = at) { at = jit_ld32((UNS64)(ucell)(jit_mem + f)); jit_st32((UNS64)(ucell)(jit_mem + f), o[i].nat - f - 4); }
         if (g_dead) continue;
         if (o[i].l == O_LIT) { prim(S_LIT, (cell)o[i].x, 0); continue; }
         if (o[i].l >= O_NAT) { pend(0); call(jit_mem + (o[i].l == O_CALL ? off : (uint32_t)o[i].x), g_tail(i + 1, n, o) ? 0xE9 : 0xE8); continue; }
         lit = JIT_LITOPND(q);
         if (JIT_BROPND(q)) t = g_at(o, n, o[i].x);
-        for (j = 0; j < q->n - (o[i].rf == -1); j++) {
+        for (j = 0; j < q->n - (o[i].rf == RF_NOEXIT); j++) {
             int s = q->st[j]; cell x = q->k;
             if (lit && (s == S_LIT || s == S_ADDI || s >= S_EXECUTE)) { x = (cell)o[i].x; lit = 0; }
-            if (o[i].rf > 0 && (s == S_I || s == S_RFETCH)) s = o[i].rf;
+            if (o[i].rf && (s == S_I || s == S_RFETCH)) s = o[i].rf;
             prim(s, x, t);
             if (g_dead < 0) return 0;
         }
     }
     if (!g_dead) return 0;
-    for (i = 0; i < nfx; i++) { int32_t e = (int32_t)(nat[fx[i].to] - fx[i].at - 4); memcpy(jit_mem + fx[i].at, &e, 4); }
     jit_used = (uint32_t)(gp - jit_mem);
     return off;
 }

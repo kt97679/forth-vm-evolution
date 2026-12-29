@@ -76,9 +76,6 @@ VARIANTS = [                                     # (name, genes set on s6, genes
     ('the JIT, translator -Os', dict(JIT, jitos=1), ['jit', 'jitos']),
     ('the JIT on the wide tag', dict(JIT, t2wide=1), ['jit', 't2wide']),
     ('the JIT, jitdead', dict(JIT, jitdead=1), ['jit', 'jitdead']),        # Iteration 710: the header the code alone
-    ('the JIT, jitfew', dict(JIT, jitfew=1), ['jit', 'jitfew']),           # Iteration 713: the translator's arrays short first
-    ('the JIT, jitfew without jitx', dict(JIT, jitx=0, jitloop=0, jitinl=0, jitfew=1), ['jit', 'jitfew']),
-    ('the JIT, jitfew with jitdead, jitexec, jitmul, jitcfa', dict(JIT, jitfew=1, jitdead=1, jitexec=1, jitmul=1, jitcfa=1), ['jitfew', 'jitdead']),
     ('the JIT, jitdead without jitx', dict(JIT, jitx=0, jitloop=0, jitinl=0, jitdead=1), ['jit', 'jitdead']),
     ('the JIT, jitdead with jitexec, jitmul, jitcfa, jitimg', dict(JIT, jitdead=1, jitexec=1, jitmul=1, jitcfa=1, jitimg=1), ['jitdead', 'jitexec', 'jitimg']),
     ('the JIT, jitdead on the wide tag', dict(JIT, jitdead=1, t2wide=1, jitexec=1, jitmul=1), ['jitdead', 't2wide']),
@@ -89,6 +86,8 @@ VARIANTS = [                                     # (name, genes set on s6, genes
     ('the JIT, jitgen, varslot 0', dict(JIT, jitgen=1, varslot=0), ['jit', 'jitgen']),
     ('the JIT, jitgen with opbody and factor', dict(JIT, jitgen=1, factor=3, ops10=['2@', '2!'], opbody=1), ['jit', 'jitgen', 'opbody', 'factor']),
     ('the JIT, jitgen, the engine -O3', dict(JIT, jitgen=1, opt='O3'), ['jit', 'jitgen']),
+    ('the JIT, jitgen, loop heads at 32', dict(JIT, jitgen=1, jithead=2), ['jit', 'jitgen', 'jithead']),   # Iteration 792
+    ('the JIT, jitgen, loop heads at 64, -O3', dict(JIT, jitgen=1, jithead=3, opt='O3'), ['jit', 'jitgen', 'jithead']),
     ('the JIT, jitgen with link-time optimisation', dict(JIT, jitgen=1, lto=1), ['jit', 'jitgen', 'lto']),
     ('clang, the JIT, jitgen', dict(JIT, jitgen=1, compiler=1), ['jit', 'compiler', 'jitgen']),
     ('clang, the JIT, jitgen, -flto', dict(JIT, jitgen=1, compiler=1, clto=1), ['jit', 'compiler', 'jitgen', 'clto']),

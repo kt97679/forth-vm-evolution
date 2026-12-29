@@ -195,6 +195,15 @@ static const unsigned short jit_esc[256] = {
 };
 #define JIT_MEM    (1u << 20)           /* the executable region: reserved; touched as used */
 #define JIT_MAXOPS 1024                 /* a longer word stays bytecode (488: 256 refused cd16sim's PROCESS, fcp's) */
+/*  A word's operations as they are read, on one stack - a callee's, translated while its caller waits, above the caller's: as
+ *  many pages as the operations take. (Until Iteration 792 five arrays of 1024 in each call's frame, 24 KB: a page a head at
+ *  every depth, and where the compiler probes a frame, -fstack-clash-protection, every page of it; the gene jitfew, 713, had
+ *  made them short first, for 450 bytes of engine.) l: the logical operation; 0xFFFF a call to w, 0xFFFE a call resolved, 0xFFFD a
+ *  literal. nat: where its code is, from the word's. t: a tail call, a jump (246); before that the return stack's depth a branch
+ *  gives its target, and d the depth there (482). */
+struct jit_o { UNS64 at, arg; uint32_t nat; unsigned short l; signed char t, d; };
+#define JIT_OPROOM (4 * JIT_MAXOPS)
+static struct jit_o jit_oo[JIT_OPROOM], *jit_J = jit_oo;       /* jit_J: the word's own */
 static unsigned char *jit_mem;
 static uint32_t jit_used = 16;             /* offsets 0 and 1 mean: not native */
 static ucell jit_rp;                    /* the return stack while native code runs: IMM_RP */
@@ -401,16 +410,16 @@ __attribute__((noinline)) static uint32_t jit_word(UNS64 w, int depth) {   /* no
  *  caller, and tail recursion runs in place. Return addresses are on the
  *  machine stack, so >R, R> and the loops' parameters are untouched; anything
  *  else after the call (R>, LOOP, UNLOOP) is not a tail call.  */
-static int jit_tail(int i, int n, const unsigned short *opl, const UNS64 *arg, const UNS64 *at) {
+static int jit_tail(int i, int n, const struct jit_o *J) {
     int k = i + 1, hops = 0, j;
     if (!jit_usable(S_BRANCH)) return 0;
     while (k < n && hops++ < 8) {
         const struct jit_op *o;
-        if (opl[k] >= 0xFFFD) return 0;
-        o = &jit_ops[opl[k]];
+        if (J[k].l >= 0xFFFD) return 0;
+        o = &jit_ops[J[k].l];
         if (o->n == 1 && o->st[0] == S_EXIT) return 1;
         if (!(o->n == 1 && o->st[0] == S_BRANCH && JIT_BROPND(o))) return 0;
-        for (j = 0; j < n && at[j] != arg[k]; j++) ;
+        for (j = 0; j < n && J[j].at != J[k].arg; j++) ;
         k = j;
     }
     return 0;
@@ -418,16 +427,12 @@ static int jit_tail(int i, int n, const unsigned short *opl, const UNS64 *arg, c
 
 /* The operations from a to end - end 0: find it, a word without a header
    (jitx) - of the word w: a call to w is a call to this code itself. */
-#define JIT_CAP JIT_MAXOPS
-#define JIT_LONG 0
 static uint32_t jit_body(UNS64 w, UNS64 a, UNS64 end, int depth) {
-    UNS64 at[JIT_MAXOPS + 1], arg[JIT_MAXOPS], far = 0;
-    uint32_t nat[JIT_MAXOPS + 1], size = 0, off;
-    unsigned short opl[JIT_MAXOPS];     /* the logical operation; 0xFFFF a call to w, 0xFFFE a call resolved, 0xFFFD a literal */
-    unsigned char tl[JIT_MAXOPS];       /* Iteration 246: this call is a tail call - a jump */
+    struct jit_o *const J = jit_J; UNS64 far = 0;
+    uint32_t size = 0, off;
     int n = 0, i, j;
     (void)far;
-    if (depth > JIT_DEPTH) {            /* 490: too deep - not cached as bytecode below the top (jit_word, the kslot) */
+    if (depth > JIT_DEPTH || J > jit_oo + JIT_OPROOM - JIT_MAXOPS - 1) {            /* 490: too deep - not cached as bytecode below the top (jit_word, the kslot) */
         jit_deep = 1;
         return 0;
     }
@@ -442,50 +447,50 @@ static uint32_t jit_body(UNS64 w, UNS64 a, UNS64 end, int depth) {
     }
     for (; !end || a < end; n++) {      /* decode, as the engine does */
         UNS8 b = BYTE(a);
-        if (n >= JIT_CAP) return JIT_LONG;
-        at[n] = a;
+        if (n >= JIT_MAXOPS) return 0;
+        J[n].at = a;
         if (T2_CALL(b)) {               /* a call of 2, 3 or 4 bytes (2 or 4: t2wide) */
             int wd = T2_CALLW(b); UNS64 t = b & 0x3F;
             for (i = 1; i < wd; i++) t = t << 8 | BYTE(a + i);
-            arg[n] = jit_cbase + t; opl[n] = 0xFFFF; a += (UNS64)wd;
+            J[n].arg = jit_cbase + t; J[n].l = 0xFFFF; a += (UNS64)wd;
         } else {
             unsigned L = jit_one[T2_ONEIX(b)];
             a++;
             if (L == T2_ESC) { L = jit_esc[BYTE(a)]; a++; }
             if (L >= (unsigned)JIT_NOPS || !jit_ops[L].ok) return 0;
-            opl[n] = (unsigned short)L;
+            J[n].l = (unsigned short)L;
             switch (jit_ops[L].opnd) {
-            case 0: arg[n] = (UNS64)(INT64)jit_ops[L].k; break;
-            case 1: arg[n] = BYTE(a); a += 1; break;
-            case 2: arg[n] = LD16(a); a += 2; break;
-            case 3: arg[n] = (UNS64)(INT64)(int32_t)jit_ld32(a); a += 4; break;
-            case 4: arg[n] = (UNS64)jit_ld32(a) | (UNS64)jit_ld32(a + 4) << 32; a += 8; break;
-            case 5: arg[n] = (UNS64)(INT64)(int8_t)BYTE(a); a += 1; break;
-            case 6: arg[n] = a + (UNS64)(INT64)(int8_t)BYTE(a); a += 1; break;
-            case 7: arg[n] = a + (UNS64)(INT64)(int16_t)LD16(a); a += 2; break;
+            case 0: J[n].arg = (UNS64)(INT64)jit_ops[L].k; break;
+            case 1: J[n].arg = BYTE(a); a += 1; break;
+            case 2: J[n].arg = LD16(a); a += 2; break;
+            case 3: J[n].arg = (UNS64)(INT64)(int32_t)jit_ld32(a); a += 4; break;
+            case 4: J[n].arg = (UNS64)jit_ld32(a) | (UNS64)jit_ld32(a + 4) << 32; a += 8; break;
+            case 5: J[n].arg = (UNS64)(INT64)(int8_t)BYTE(a); a += 1; break;
+            case 6: J[n].arg = a + (UNS64)(INT64)(int8_t)BYTE(a); a += 1; break;
+            case 7: J[n].arg = a + (UNS64)(INT64)(int16_t)LD16(a); a += 2; break;
             /* Iteration 342, the gene jitvar: a variable's slot - vf and vs (getstatic, putstatic) as
                a literal of the address, then @ or ! - the address the engine's SLOT() makes */
-            case 8: arg[n] = jit_cbase + (UNS64)LD16(a); a += 2; break;   /* 590: SCALE 0 (TAG2) */
+            case 8: J[n].arg = jit_cbase + (UNS64)LD16(a); a += 2; break;   /* 590: SCALE 0 (TAG2) */
             case 9: { UNS64 t_ = BYTE(a);       /* VARSLOT: two bytes, or three with the top bit */
                 if (t_ & 0x80) { t_ = ((t_ & 0x7F) << 16) | ((UNS64)BYTE(a + 1) << 8) | BYTE(a + 2); a += 3; }
                 else { t_ = (t_ << 8) | BYTE(a + 1); a += 2; }
-                arg[n] = jit_cbase + t_; } break;
+                J[n].arg = jit_cbase + t_; } break;
             default: return 0;
             }
-            if (JIT_BROPND(&jit_ops[L]) && arg[n] > far) far = arg[n];
+            if (JIT_BROPND(&jit_ops[L]) && J[n].arg > far) far = J[n].arg;
             if (!end && jit_ends(L) && a > far) { n++; end = a; break; }   /* the end: an EXIT no branch reaches past */
         }
     }
     if (a != end) return 0;
-    at[n] = end;
+    J[n].at = end;
     {   UNS64 k_ = end - (w + 1);                        /* 710: the offset's room - the body's bytes, or the NOOPs */
         if (k_ < 4 && jit_ld32(w + 1) >> (8 * k_)) jit_rd[depth] = 1;   /* after its EXIT (read by jit_word alone) */
     }
     {   int d = 0;                      /* the return stack in order: never below the entry, at it at every EXIT */
         for (i = 0; i < n; i++) {
-            if (opl[i] >= 0xFFFD) continue;      /* 474: a call, or a literal - jitdoes's PFA, the first operation - no return-stack effect */
-            for (j = 0; j < jit_ops[opl[i]].n; j++) {
-                int s = jit_ops[opl[i]].st[j];
+            if (J[i].l >= 0xFFFD) continue;      /* 474: a call, or a literal - jitdoes's PFA, the first operation - no return-stack effect */
+            for (j = 0; j < jit_ops[J[i].l].n; j++) {
+                int s = jit_ops[J[i].l].st[j];
                 if (s == S_TOR) d++;
                 else if (s == S_FROMR) { if (!d) return 0; d--; }
                 else if (s == S_RFETCH) { if (!d) return 0; }
@@ -495,65 +500,65 @@ static uint32_t jit_body(UNS64 w, UNS64 a, UNS64 end, int depth) {
     }
     for (i = 0; i < n; i++) {           /* callees first: native, or no translation */
         uint32_t f;
-        if (opl[i] != 0xFFFF || arg[i] == w) continue;
-        if (BYTE(arg[i]) == JIT_CODE) (void)jit_word(arg[i], depth + 1);   /* 710: then JITN, a NOOP, or still JIT (depth) */
-        if (BYTE(arg[i]) == (UNS8)JITN_CODE) f = jit_ld32(arg[i] + 1);    /* native */
-        else if (BYTE(arg[i]) == JIT_CODE || !BYTE(arg[i])) f = 0;         /* refused for depth, being translated - or a NOOP:
+        if (J[i].l != 0xFFFF || J[i].arg == w) continue;
+        if (BYTE(J[i].arg) == JIT_CODE) { jit_J = J + n + 1; (void)jit_word(J[i].arg, depth + 1); jit_J = J; }   /* 710: then JITN, a NOOP, or still JIT (depth) */
+        if (BYTE(J[i].arg) == (UNS8)JITN_CODE) f = jit_ld32(J[i].arg + 1);    /* native */
+        else if (BYTE(J[i].arg) == JIT_CODE || !BYTE(J[i].arg)) f = 0;         /* refused for depth, being translated - or a NOOP:
                                                                               left bytecode, as a field of 0 was */
-        else if (BYTE(arg[i]) == JIT_DOVAR) {         /* a variable: its address, a literal */
-            arg[i] = (arg[i] + 5 + CELL_BYTES - 1) & ~(UNS64)(CELL_BYTES - 1); opl[i] = 0xFFFD; continue;   /* 460: a cell's alignment - 4 at 32 bits, as L_dovar's */
+        else if (BYTE(J[i].arg) == JIT_DOVAR) {         /* a variable: its address, a literal */
+            J[i].arg = (J[i].arg + 5 + CELL_BYTES - 1) & ~(UNS64)(CELL_BYTES - 1); J[i].l = 0xFFFD; continue;   /* 460: a cell's alignment - 4 at 32 bits, as L_dovar's */
         }
-        else if (jit_inl1(arg[i], &opl[i], &arg[i])) continue;     /* one operation: inline */
+        else if (jit_inl1(J[i].arg, &J[i].l, &J[i].arg)) continue;     /* one operation: inline */
         else {                                      /* a word without the header: translated once */
-            uint32_t *k = jit_kslot(arg[i]);
+            uint32_t *k = jit_kslot(J[i].arg);
             if (!k) return 0;
-            if (*k & 0x80000000u) { *k = 1; *k = jit_body(arg[i], arg[i], 0, depth + 1);
+            if (*k & 0x80000000u) { *k = 1; jit_J = J + n + 1; *k = jit_body(J[i].arg, J[i].arg, 0, depth + 1); jit_J = J;
                 if (!*k && jit_deep) *k = 0x80000000u;                 /* 490: refused for depth - not yet, not never */
             }
-            f = *k;
+            f = *k & 0x80000000u ? 0 : *k;      /* 792: 490's not yet is no code either - the caller had called that address: a wild jump */
         }
         if (f < 2) return 0;
-        arg[i] = (UNS64)(uintptr_t)(jit_mem + f); opl[i] = 0xFFFE;
+        J[i].arg = (UNS64)(uintptr_t)(jit_mem + f); J[i].l = 0xFFFE;
     }
     for (i = 0; i < n; i++) {           /* sizes, and every stencil usable */
-        nat[i] = size;
-        if (opl[i] == 0xFFFD) { if (!jit_usable(S_LIT)) return 0; size += (uint32_t)jit_len(S_LIT); continue; }
-        if (opl[i] >= 0xFFFE) {
-            int c = (tl[i] = (unsigned char)jit_tail(i, n, opl, arg, at)) ? S_BRANCH : S_CALL;
+        J[i].nat = size;
+        if (J[i].l == 0xFFFD) { if (!jit_usable(S_LIT)) return 0; size += (uint32_t)jit_len(S_LIT); continue; }
+        if (J[i].l >= 0xFFFE) {
+            int c = (J[i].t = (unsigned char)jit_tail(i, n, J)) ? S_BRANCH : S_CALL;
             if (!jit_usable(c)) return 0;
             size += (uint32_t)jit_len(c); continue;
         }
-        for (j = 0; j < jit_ops[opl[i]].n; j++) {
-            int s = jit_ops[opl[i]].st[j];
-            if (!jit_usable(s) || (jit_st[s].njump && !JIT_BROPND(&jit_ops[opl[i]]))) return 0;
+        for (j = 0; j < jit_ops[J[i].l].n; j++) {
+            int s = jit_ops[J[i].l].st[j];
+            if (!jit_usable(s) || (jit_st[s].njump && !JIT_BROPND(&jit_ops[J[i].l]))) return 0;
             size += (uint32_t)jit_len(s);
         }
     }
-    nat[n] = size;
+    J[n].nat = size;
     off = (jit_used + 15) & ~15u;
     if (off + size > JIT_MEM) return 0;
     for (i = 0; i < n; i++) {           /* copy and patch */
-        unsigned char *p = jit_mem + off + nat[i];
+        unsigned char *p = jit_mem + off + J[i].nat;
         const struct jit_op *o;
         UNS64 jt = 0;
         int lit = 1;
-        if (opl[i] == 0xFFFD) { jit_put(p, S_LIT, arg[i], 0, 0); continue; }
-        if (opl[i] >= 0xFFFE) {
-            UNS64 to = opl[i] == 0xFFFF ? (UNS64)(uintptr_t)(jit_mem + off) : arg[i];
-            if (tl[i]) jit_put(p, S_BRANCH, 0, to, 0);      /* a tail call: a jump */
+        if (J[i].l == 0xFFFD) { jit_put(p, S_LIT, J[i].arg, 0, 0); continue; }
+        if (J[i].l >= 0xFFFE) {
+            UNS64 to = J[i].l == 0xFFFF ? (UNS64)(uintptr_t)(jit_mem + off) : J[i].arg;
+            if (J[i].t) jit_put(p, S_BRANCH, 0, to, 0);      /* a tail call: a jump */
             else jit_put(p, S_CALL, 0, 0, to);
             continue;
         }
-        o = &jit_ops[opl[i]];
+        o = &jit_ops[J[i].l];
         if (JIT_BROPND(o)) {             /* a branch: to one of this word's operations */
-            for (j = 0; j < n && at[j] != arg[i]; j++) ;
+            for (j = 0; j < n && J[j].at != J[i].arg; j++) ;
             if (j == n) return 0;
-            jt = (UNS64)(uintptr_t)(jit_mem + off + nat[j]);
+            jt = (UNS64)(uintptr_t)(jit_mem + off + J[j].nat);
         }
         for (j = 0; j < o->n; j++) {    /* the operand's value fills the first literal hole; k the rest */
             int s = o->st[j];
             UNS64 v = (UNS64)(INT64)o->k;
-            if (jit_st[s].imm >= 0 && lit && JIT_LITOPND(o)) { v = arg[i]; lit = 0; }
+            if (jit_st[s].imm >= 0 && lit && JIT_LITOPND(o)) { v = J[i].arg; lit = 0; }
             p = jit_put(p, s, v, jt, 0);
         }
     }

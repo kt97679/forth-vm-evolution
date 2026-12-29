@@ -171,8 +171,7 @@ address inside the instruction that uses it; lay short words in place of their c
 
 One file of about 650 lines for the 1,750 of `jit.c`, `spn-stencils.c` and `spn-markers.c`; no compiler's output is read, so its code does not
 depend on the compiler's version. Measured (791; the Ryzen and the i7, 26 designs): the best takes 30 % less time on x86-64 and 22 % less on
-x86-32 than the best of the stencils' JIT, designs/best-all-round. Not smaller in memory: 228-308 KB on the Ryzen for the 172-296 of the designs
-before it, though 172-192 for 172-256 on the VM - why is not known. It holds every table gene at 1 and knows nothing of `jitfuse`, `jittail`, `jitrp`, `jitret`,
+x86-32 than the best of the stencils' JIT, designs/best-all-round. It holds every table gene at 1 and knows nothing of `jitfuse`, `jittail`, `jitrp`, `jitret`,
 `jitk`, `jitfew`, `jitdead`, `jitos`. Its limits: the engine linked below 2 GB (static, or `-no-pie`), and the dictionary there too, so
 that an address is an operand; x86 only. The stencils' JIT stays: its engine is 6 KB smaller, small-jit's.
 
@@ -180,3 +179,20 @@ that an address is an operand; x86 only. The stencils' JIT stays: its engine is 
 address and its bytes, since `MARKER` may put another in its place. A child's bytes name its `DOES>` code by address alone: after
 `MARKER` and changed source, a new child at the old one's place ran the old code, in both JITs. The top bit of the call `DOES>` lays,
 which the interpreter masks off, now says that a child is new; the translator clears it. `tests/jit/jit-marker.fth` has the cases.
+
+**Its memory** (792). Until 791 a JIT design took 100-190 KB more than the others: both translators kept a word's operations in arrays of
+1,024 in the function's own frame, 24 KB for each word that waits for another's translation. Where the compiler touches every page of a frame
+(`-fstack-clash-protection`, Gentoo's and Ubuntu GCC's default) all of it became real. Now the operations of all the words waiting stand on one stack, in
+records of 24 bytes, as many pages as they take; a jump on to code not yet laid holds the jump that waits before it, so the
+tables of offsets and patches went too. best-all-round 296 KB to 152, small-jit 228 to 148 on the VM with that option; the machine code the same to the byte. The
+gene `jitfew` (713), which had made the frame short for 450 bytes of engine, is retired.
+
+**What else relf's translator had** (792), priced one by one with the code laid at four places (where code falls moves a small program by up to 20 %, a tight
+loop twofold): a loop's step and limits held in registers - `+LOOP` had written its step to the stack and read it back - and `C!` of a
+number, taken; loop heads aligned, the gene `jithead` (0; 16, 32 or 64 bytes); not taken, as nothing was measured: more than five
+items held, the loop's limit in a register, an addition by `lea`, `D+` in registers, two items kept at joins (faster and slower by 10 %, 270 bytes), a mask tested
+for its flags alone (half a per cent for 190 bytes). Words of up to 16 operations laid in line is the best length: 8 loses 2-14 %, 32 gains nothing.
+
+**A word refused for its depth** (792). A chain of calls deeper than 16 is not translated at once. A word of the image so refused was marked "not yet" with a number the
+caller then took for its code's address, in both JITs since 490: thirteen words, each calling the next, and a `.` at the bottom ended in a wild
+jump. `tests/jit/jit-deep.fth` has the chains, first in the tests, on a system just started.

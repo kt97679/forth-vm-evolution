@@ -1,0 +1,48 @@
+\ jit-deep.fth - before jit-diff.fth, on a system just started (Iteration 792; evolve.py's jit input): chains of words ten to thirty
+\ deep that end in the kernel's own, none of them translated yet. A kernel word refused for its depth alone was then called at an
+\ address that is none (since 490): thirteen words and a . were enough.
+DECIMAL
+: AC0 ( n -- m ) DUP . ; : AC1 AC0 1+ ; : AC2 AC1 1+ ; : AC3 AC2 0 DROP DUP DROP ; : AC4 AC3 1+ ; : AC5 AC4 1+ ;
+: AC6 AC5 0 DROP DUP DROP ; : AC7 AC6 1+ ; : AC8 AC7 1+ ; : AC9 AC8 0 DROP DUP DROP ; : AC10 AC9 1+ ;
+5 AC10 . 6 AC10 . 7 AC10 .
+: BC0 ( n -- m ) DUP ABS 0 <# # # #S #> TYPE ; : BC1 BC0 1+ ; : BC2 BC1 1+ ; : BC3 BC2 0 DROP DUP DROP ;
+: BC4 BC3 1+ ; : BC5 BC4 1+ ; : BC6 BC5 0 DROP DUP DROP ; : BC7 BC6 1+ ; : BC8 BC7 1+ ;
+: BC9 BC8 0 DROP DUP DROP ; : BC10 BC9 1+ ; : BC11 BC10 1+ ; : BC12 BC11 0 DROP DUP DROP ;
+5 BC12 . 6 BC12 . 7 BC12 .
+: CC0 ( n -- m ) DUP . ; : CC1 CC0 1+ ; : CC2 CC1 1+ ; : CC3 CC2 0 DROP DUP DROP ; : CC4 CC3 1+ ; : CC5 CC4 1+ ;
+: CC6 CC5 0 DROP DUP DROP ; : CC7 CC6 1+ ; : CC8 CC7 1+ ; : CC9 CC8 0 DROP DUP DROP ; : CC10 CC9 1+ ;
+: CC11 CC10 1+ ; : CC12 CC11 0 DROP DUP DROP ; : CC13 CC12 1+ ;
+5 CC13 . 6 CC13 . 7 CC13 .
+: DC0 ( n -- m ) DUP 3 7 */ 2 MOD SPACES ; : DC1 DC0 1+ ; : DC2 DC1 1+ ; : DC3 DC2 0 DROP DUP DROP ;
+: DC4 DC3 1+ ; : DC5 DC4 1+ ; : DC6 DC5 0 DROP DUP DROP ; : DC7 DC6 1+ ; : DC8 DC7 1+ ;
+: DC9 DC8 0 DROP DUP DROP ; : DC10 DC9 1+ ; : DC11 DC10 1+ ; : DC12 DC11 0 DROP DUP DROP ; : DC13 DC12 1+ ;
+: DC14 DC13 1+ ;
+5 DC14 . 6 DC14 . 7 DC14 .
+: EC0 ( n -- m ) DUP 100 /MOD . DROP ; : EC1 EC0 1+ ; : EC2 EC1 1+ ; : EC3 EC2 0 DROP DUP DROP ; : EC4 EC3 1+ ;
+: EC5 EC4 1+ ; : EC6 EC5 0 DROP DUP DROP ; : EC7 EC6 1+ ; : EC8 EC7 1+ ; : EC9 EC8 0 DROP DUP DROP ;
+: EC10 EC9 1+ ; : EC11 EC10 1+ ; : EC12 EC11 0 DROP DUP DROP ; : EC13 EC12 1+ ; : EC14 EC13 1+ ;
+: EC15 EC14 0 DROP DUP DROP ;
+5 EC15 . 6 EC15 . 7 EC15 .
+: FC0 ( n -- m ) DUP . ; : FC1 FC0 1+ ; : FC2 FC1 1+ ; : FC3 FC2 0 DROP DUP DROP ; : FC4 FC3 1+ ; : FC5 FC4 1+ ;
+: FC6 FC5 0 DROP DUP DROP ; : FC7 FC6 1+ ; : FC8 FC7 1+ ; : FC9 FC8 0 DROP DUP DROP ; : FC10 FC9 1+ ;
+: FC11 FC10 1+ ; : FC12 FC11 0 DROP DUP DROP ; : FC13 FC12 1+ ; : FC14 FC13 1+ ; : FC15 FC14 0 DROP DUP DROP ;
+: FC16 FC15 1+ ;
+5 FC16 . 6 FC16 . 7 FC16 .
+: GC0 ( n -- m ) DUP ABS 0 <# # # #S #> TYPE ; : GC1 GC0 1+ ; : GC2 GC1 1+ ; : GC3 GC2 0 DROP DUP DROP ;
+: GC4 GC3 1+ ; : GC5 GC4 1+ ; : GC6 GC5 0 DROP DUP DROP ; : GC7 GC6 1+ ; : GC8 GC7 1+ ;
+: GC9 GC8 0 DROP DUP DROP ; : GC10 GC9 1+ ; : GC11 GC10 1+ ; : GC12 GC11 0 DROP DUP DROP ; : GC13 GC12 1+ ;
+: GC14 GC13 1+ ; : GC15 GC14 0 DROP DUP DROP ; : GC16 GC15 1+ ; : GC17 GC16 1+ ;
+5 GC17 . 6 GC17 . 7 GC17 .
+: HC0 ( n -- m ) DUP 100 /MOD . DROP ; : HC1 HC0 1+ ; : HC2 HC1 1+ ; : HC3 HC2 0 DROP DUP DROP ; : HC4 HC3 1+ ;
+: HC5 HC4 1+ ; : HC6 HC5 0 DROP DUP DROP ; : HC7 HC6 1+ ; : HC8 HC7 1+ ; : HC9 HC8 0 DROP DUP DROP ;
+: HC10 HC9 1+ ; : HC11 HC10 1+ ; : HC12 HC11 0 DROP DUP DROP ; : HC13 HC12 1+ ; : HC14 HC13 1+ ;
+: HC15 HC14 0 DROP DUP DROP ; : HC16 HC15 1+ ; : HC17 HC16 1+ ; : HC18 HC17 0 DROP DUP DROP ; : HC19 HC18 1+ ;
+: HC20 HC19 1+ ; : HC21 HC20 0 DROP DUP DROP ;
+5 HC21 . 6 HC21 . 7 HC21 .
+: IC0 ( n -- m ) DUP . ; : IC1 IC0 1+ ; : IC2 IC1 1+ ; : IC3 IC2 0 DROP DUP DROP ; : IC4 IC3 1+ ; : IC5 IC4 1+ ;
+: IC6 IC5 0 DROP DUP DROP ; : IC7 IC6 1+ ; : IC8 IC7 1+ ; : IC9 IC8 0 DROP DUP DROP ; : IC10 IC9 1+ ;
+: IC11 IC10 1+ ; : IC12 IC11 0 DROP DUP DROP ; : IC13 IC12 1+ ; : IC14 IC13 1+ ; : IC15 IC14 0 DROP DUP DROP ;
+: IC16 IC15 1+ ; : IC17 IC16 1+ ; : IC18 IC17 0 DROP DUP DROP ; : IC19 IC18 1+ ; : IC20 IC19 1+ ;
+: IC21 IC20 0 DROP DUP DROP ; : IC22 IC21 1+ ; : IC23 IC22 1+ ; : IC24 IC23 0 DROP DUP DROP ; : IC25 IC24 1+ ;
+: IC26 IC25 1+ ; : IC27 IC26 0 DROP DUP DROP ; : IC28 IC27 1+ ; : IC29 IC28 1+ ; : IC30 IC29 0 DROP DUP DROP ;
+5 IC30 . 6 IC30 . 7 IC30 .

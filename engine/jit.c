@@ -292,6 +292,15 @@ static const unsigned short jit_esc[256] = {
 };
 #define JIT_MEM    (1u << 20)           /* the executable region: reserved; touched as used */
 #define JIT_MAXOPS 1024                 /* a longer word stays bytecode (488: 256 refused cd16sim's PROCESS, fcp's) */
+/*  A word's operations as they are read, on one stack - a callee's, translated while its caller waits, above the caller's: as
+ *  many pages as the operations take. (Until Iteration 792 five arrays of 1024 in each call's frame, 24 KB: a page a head at
+ *  every depth, and where the compiler probes a frame, -fstack-clash-protection, every page of it; the gene jitfew, 713, had
+ *  made them short first, for 450 bytes of engine.) l: the logical operation; 0xFFFF a call to w, 0xFFFE a call resolved, 0xFFFD a
+ *  literal. nat: where its code is, from the word's. t: a tail call, a jump (246); before that the return stack's depth a branch
+ *  gives its target, and d the depth there (482). */
+struct jit_o { UNS64 at, arg; uint32_t nat; unsigned short l; signed char t, d; };
+#define JIT_OPROOM (4 * JIT_MAXOPS)
+static struct jit_o jit_oo[JIT_OPROOM], *jit_J = jit_oo;       /* jit_J: the word's own */
 static unsigned char *jit_mem;
 static uint32_t jit_used = 16;             /* offsets 0 and 1 mean: not native */
 #if JITEXEC
@@ -649,9 +658,7 @@ static int jit_inl1(UNS64 a, unsigned short *op, UNS64 *v) {
     *op = (unsigned short)L; *v = x; return 1;
 }
 #endif
-#if JITX && JITFEW
-static __attribute__((noinline)) uint32_t jit_body(UNS64 w, UNS64 a, UNS64 end, int depth);   /* 713 */
-#elif JITX
+#if JITX
 static uint32_t jit_body(UNS64 w, UNS64 a, UNS64 end, int depth);
 #else       /* without jitx, called once: inlined, the engine as it was */
 static inline __attribute__((always_inline)) uint32_t jit_body(UNS64 w, UNS64 a, UNS64 end, int depth);
@@ -758,16 +765,16 @@ __attribute__((force_align_arg_pointer)) static spn_st jit_exec(cell *sp, cell t
  *  caller, and tail recursion runs in place. Return addresses are on the
  *  machine stack, so >R, R> and the loops' parameters are untouched; anything
  *  else after the call (R>, LOOP, UNLOOP) is not a tail call.  */
-static int jit_tail(int i, int n, const unsigned short *opl, const UNS64 *arg, const UNS64 *at) {
+static int jit_tail(int i, int n, const struct jit_o *J) {
     int k = i + 1, hops = 0, j;
     if (!jit_usable(S_BRANCH)) return 0;
     while (k < n && hops++ < 8) {
         const struct jit_op *o;
-        if (opl[k] >= 0xFFFD) return 0;
-        o = &jit_ops[opl[k]];
+        if (J[k].l >= 0xFFFD) return 0;
+        o = &jit_ops[J[k].l];
         if (o->n == 1 && o->st[0] == S_EXIT) return 1;
         if (!(o->n == 1 && o->st[0] == S_BRANCH && JIT_BROPND(o))) return 0;
-        for (j = 0; j < n && at[j] != arg[k]; j++) ;
+        for (j = 0; j < n && J[j].at != J[k].arg; j++) ;
         k = j;
     }
     return 0;
@@ -782,21 +789,21 @@ static int jit_tail(int i, int n, const unsigned short *opl, const UNS64 *arg, c
 static unsigned short jit_fz[JIT_MAXOPS + 1];
 static int jit_row1(unsigned short l, int s) { return l < 0xFFFD && jit_ops[l].ok && jit_ops[l].n == 1 && jit_ops[l].st[0] == s; }
 #define JIT_FUSE_SPAN 8192
-static void jit_fuse(int n, const unsigned short *opl, const UNS64 *arg, const UNS64 *at) {
+static void jit_fuse(int n, const struct jit_o *J) {
     static unsigned char tg[JIT_MAXOPS + 1], map[JIT_FUSE_SPAN]; int i, j;
-    UNS64 lo = at[0], hi = at[n];                    /* the word's bytes: at[n] is its end */
+    UNS64 lo = J[0].at, hi = J[n].at;                    /* the word's bytes: J[n].at is its end */
     memset(tg, 0, (size_t)n + 1); memset(jit_fz, 0, ((size_t)n + 1) * sizeof jit_fz[0]);
     if (hi > lo && hi - lo <= JIT_FUSE_SPAN) {       /* 509: the targets marked by address - a pass each way, where every */
         memset(map, 0, (size_t)(hi - lo));           /* branch had rescanned the word (kernel +1.2%, corpus +2.4% at 507) */
         for (i = 0; i < n; i++)
-            if (opl[i] < 0xFFFD && JIT_BROPND(&jit_ops[opl[i]]) && arg[i] >= lo && arg[i] < hi) map[arg[i] - lo] = 1;
-        for (j = 0; j < n; j++) if (at[j] >= lo && at[j] < hi && map[at[j] - lo]) tg[j] = 1;   /* S" literals' at: bit 63, out */
+            if (J[i].l < 0xFFFD && JIT_BROPND(&jit_ops[J[i].l]) && J[i].arg >= lo && J[i].arg < hi) map[J[i].arg - lo] = 1;
+        for (j = 0; j < n; j++) if (J[j].at >= lo && J[j].at < hi && map[J[j].at - lo]) tg[j] = 1;   /* S" literals' at: bit 63, out */
     } else
         for (i = 0; i < n; i++)
-            if (opl[i] < 0xFFFD && JIT_BROPND(&jit_ops[opl[i]]))
-                for (j = 0; j < n; j++) if (at[j] == arg[i]) { tg[j] = 1; break; }
+            if (J[i].l < 0xFFFD && JIT_BROPND(&jit_ops[J[i].l]))
+                for (j = 0; j < n; j++) if (J[j].at == J[i].arg) { tg[j] = 1; break; }
     for (i = 0; i + 1 < n; i++) {
-        unsigned short a = opl[i], b = opl[i + 1]; int s = 0;
+        unsigned short a = J[i].l, b = J[i + 1].l; int s = 0;
         if (tg[i + 1] || b >= 0xFFFD || !jit_ops[b].ok) continue;
         if (jit_row1(a, S_LIT)) {
             if (jit_row1(b, S_PLUS)) s = S_ADDI; else if (jit_row1(b, S_LT)) s = S_LTI; else if (jit_row1(b, S_GT)) s = S_GTI;
@@ -830,11 +837,10 @@ static int jitk_canon(int st[], int wh[], int k) {
     st[k] = S_N + jitk_canon1[jitk_cs] - 1; wh[k] = -1; jitk_cs = 1;
     return k + 1;
 }
-static int jitk_op(int i, int n, const unsigned short *opl, const UNS64 *arg, const UNS64 *at, int st[], int wh[]) {
+static int jitk_op(int i, int n, const struct jit_o *J, int st[], int wh[]) {
     int j, k = 0;
     struct jit_op lit_op = { 1, 1, 1, 0, { S_LIT, 0, 0, 0, 0 } };
     const struct jit_op *o = &lit_op;
-    (void)arg; (void)at;
 #if JITFUSE
     if (i > 0 && jit_fz[i - 1]) return 0;                /* 507: copied with the operation before it */
     if (jit_fz[i]) {                                     /* 507: the pair as one stencil, from the canonical state */
@@ -843,17 +849,17 @@ static int jitk_op(int i, int n, const unsigned short *opl, const UNS64 *arg, co
         return k;
     }
 #endif
-    if (opl[i] >= 0xFFFE) {                             /* a call: in state 1 */
+    if (J[i].l >= 0xFFFE) {                             /* a call: in state 1 */
         if ((k = jitk_canon(st, wh, 0)) < 0) return -1;
 #if JITTAIL
-        st[k] = jit_tail(i, n, opl, arg, at) ? S_BRANCH : S_CALL;
+        st[k] = jit_tail(i, n, J) ? S_BRANCH : S_CALL;
 #else
         st[k] = S_CALL;
 #endif
         wh[k++] = -2; jitk_cs = 1;
         return k;
     }
-    if (opl[i] != 0xFFFD) o = &jit_ops[opl[i]];         /* else jitx's literal: S_LIT with its value */
+    if (J[i].l != 0xFFFD) o = &jit_ops[J[i].l];         /* else jitx's literal: S_LIT with its value */
     for (j = 0; j < o->n; j++) {
         int s = o->st[j], v = jitk_v1[s][jitk_cs];
         if (v && jit_usable(S_N + v - 1)) { st[k] = S_N + v - 1; wh[k++] = j; jitk_cs = jitk_vout[v - 1]; continue; }
@@ -867,40 +873,16 @@ static int jitk_op(int i, int n, const unsigned short *opl, const UNS64 *arg, co
 
 /* The operations from a to end - end 0: find it, a word without a header
    (jitx) - of the word w: a call to w is a call to this code itself. */
-#if JITFEW
-/*  Iteration 713, the gene jitfew (results/drafts/early-computers-713.md): the translator's arrays - at, arg, nat, opl
- *  (the logical operation; 0xFFFF a call to w, 0xFFFE a call resolved, 0xFFFD a literal) and tl (Iteration 246: this
- *  call is a tail call - a jump) - JIT_FEWOPS long first, in jit_body's frame, and JIT_MAXOPS long only for a word
- *  with more operations (jit_body_big). Their heads were a page each at every depth of the callees' translation:
- *  10-19 of a JIT design's pages on a workload, none of them used past a word's few operations.  */
-#define JIT_FEWOPS 128
-#define JIT_ROOM 0xFFFFFFFFu            /* jit_body_'s answer when its cap was too few */
-#define JIT_CAP cap
-#define JIT_LONG (cap < JIT_MAXOPS ? JIT_ROOM : 0)
-static __attribute__((noinline)) uint32_t jit_body_(UNS64 w, UNS64 a, UNS64 end, int depth, int cap, UNS64 *at, UNS64 *arg,
-                                                  uint32_t *nat, unsigned short *opl, unsigned char *tl) {
-    UNS64 far = 0; uint32_t size = 0, off;
-#if !JITTAIL
-    (void)tl;
-#endif
-#else
-#define JIT_CAP JIT_MAXOPS
-#define JIT_LONG 0
 #if JITX
 static uint32_t jit_body(UNS64 w, UNS64 a, UNS64 end, int depth) {
 #else
 static inline __attribute__((always_inline)) uint32_t jit_body(UNS64 w, UNS64 a, UNS64 end, int depth) {
 #endif
-    UNS64 at[JIT_MAXOPS + 1], arg[JIT_MAXOPS], far = 0;
-    uint32_t nat[JIT_MAXOPS + 1], size = 0, off;
-    unsigned short opl[JIT_MAXOPS];     /* the logical operation; 0xFFFF a call to w, 0xFFFE a call resolved, 0xFFFD a literal */
-#if JITTAIL
-    unsigned char tl[JIT_MAXOPS];       /* Iteration 246: this call is a tail call - a jump */
-#endif
-#endif
+    struct jit_o *const J = jit_J; UNS64 far = 0;
+    uint32_t size = 0, off;
     int n = 0, i, j;
     (void)far;
-    if (depth > JIT_DEPTH) {            /* 490: too deep - not cached as bytecode below the top (jit_word, the kslot) */
+    if (depth > JIT_DEPTH || J > jit_oo + JIT_OPROOM - JIT_MAXOPS - 1) {            /* 490: too deep - not cached as bytecode below the top (jit_word, the kslot) */
         jit_deep = 1;
 #if JITLOG
         jitlog_at = w; jitlog_why = 7;
@@ -936,28 +918,28 @@ static inline __attribute__((always_inline)) uint32_t jit_body(UNS64 w, UNS64 a,
                                          no header, as a variable has none - reached as a callee, translated once (jit_kslot) */
             UNS64 t_ = ((UNS64)(BYTE(a + 1) & 0x3F) << 24) | ((UNS64)BYTE(a + 2) << 16) | ((UNS64)BYTE(a + 3) << 8) | BYTE(a + 4);
             UNS64 tail = jit_cbase + t_;
-            at[0] = a; opl[0] = 0xFFFD; arg[0] = (a + 1 + 4 + CELL_BYTES - 1) & ~(UNS64)(CELL_BYTES - 1);
+            J[0].at = a; J[0].l = 0xFFFD; J[0].arg = (a + 1 + 4 + CELL_BYTES - 1) & ~(UNS64)(CELL_BYTES - 1);
             if (BYTE(tail) == (UNS8)JIT_FROMR) { n = 1; a = tail + 1; }    /* the R> dropped: the PFA stays on the data stack */
             else {                      /* 484: R> fused with what follows (CONSTANT's, VALUE's DOES> @): the PFA pushed to the
                                            return stack as DODOES does, and the DOES> code from its start, that R> and all */
                 static int l_tor = -2; int q_;
                 if (l_tor == -2) { l_tor = -1; for (q_ = 0; q_ < (int)JIT_NOPS; q_++) if (jit_ops[q_].ok && jit_ops[q_].n == 1 && jit_ops[q_].st[0] == S_TOR) { l_tor = q_; break; } }
                 if (l_tor < 0) return 0;
-                at[1] = a + 1; opl[1] = (unsigned short)l_tor; arg[1] = 0; n = 2; a = tail;
+                J[1].at = a + 1; J[1].l = (unsigned short)l_tor; J[1].arg = 0; n = 2; a = tail;
             }
             end = 0; b = BYTE(a);
         }
 #endif
 #if JITLOG
-        if (n >= JIT_CAP) { jitlog_why = 6; return JIT_LONG; }           /* 471: too long, told apart */
+        if (n >= JIT_MAXOPS) { jitlog_why = 6; return 0; }           /* 471: too long, told apart */
 #else
-        if (n >= JIT_CAP) return JIT_LONG;
+        if (n >= JIT_MAXOPS) return 0;
 #endif
-        at[n] = a;
+        J[n].at = a;
         if (T2_CALL(b)) {               /* a call of 2, 3 or 4 bytes (2 or 4: t2wide) */
             int wd = T2_CALLW(b); UNS64 t = b & 0x3F;
             for (i = 1; i < wd; i++) t = t << 8 | BYTE(a + i);
-            arg[n] = jit_cbase + t; opl[n] = 0xFFFF; a += (UNS64)wd;
+            J[n].arg = jit_cbase + t; J[n].l = 0xFFFF; a += (UNS64)wd;
 #if JITEXEC
             /* Iteration 485: (S") and (.") read the counted string after their call - a call native code cannot make
                (its return address is no bytecode), and decoded as code it was refused at the count byte (gc16's GC at
@@ -965,29 +947,29 @@ static inline __attribute__((always_inline)) uint32_t jit_body(UNS64 w, UNS64 a,
                TYPE through EXECUTE's helper; the decoding goes on after the string, where the run-time words do (681: unpadded).
                The added operations get addresses no branch can name.  */
 #if JITMUL
-            if (JIT_W_AQ >= 0 && arg[n] == jit_cbase + (UNS64)JIT_W_AQ) {   /* 488: (ABORT") - the flag tested here; the call's
+            if (JIT_W_AQ >= 0 && J[n].arg == jit_cbase + (UNS64)JIT_W_AQ) {   /* 488: (ABORT") - the flag tested here; the call's
                                            own address kept for the interpreter to resume at when it is true */
                 UNS64 s_ = a; unsigned c_ = BYTE(s_);
-                opl[n] = JIT_L_ABORTQ; arg[n] = at[n];
+                J[n].l = JIT_L_ABORTQ; J[n].arg = J[n].at;
 #if JITDEAD
-                if (at[n] < w + 5) {                     /* 710: the interpreter resumes there - a copy, the call and string */
-                    UNS64 k_ = jit_keep(at[n], (unsigned)(s_ + 1 + c_ - at[n])); if (!k_) return 0; arg[n] = k_; }
+                if (J[n].at < w + 5) {                     /* 710: the interpreter resumes there - a copy, the call and string */
+                    UNS64 k_ = jit_keep(J[n].at, (unsigned)(s_ + 1 + c_ - J[n].at)); if (!k_) return 0; J[n].arg = k_; }
 #endif
                 a = s_ + 1 + c_;     /* 681: CV8's strings unpadded (cv8.4's (S")8) */
             } else
 #endif
             if (JIT_W_SQ >= 0 && JIT_W_DQ >= 0 && JIT_W_TYPE >= 0 &&
-                (arg[n] == jit_cbase + (UNS64)JIT_W_SQ || arg[n] == jit_cbase + (UNS64)JIT_W_DQ)) {
-                UNS64 s_ = a, v_ = a; unsigned c_ = BYTE(s_); int dq_ = arg[n] == jit_cbase + (UNS64)JIT_W_DQ;
+                (J[n].arg == jit_cbase + (UNS64)JIT_W_SQ || J[n].arg == jit_cbase + (UNS64)JIT_W_DQ)) {
+                UNS64 s_ = a, v_ = a; unsigned c_ = BYTE(s_); int dq_ = J[n].arg == jit_cbase + (UNS64)JIT_W_DQ;
 #if JITDEAD
                 if (s_ < w + 5 && !(v_ = jit_keep(s_, c_ + 1))) return 0;   /* 710: native code reads it - a copy */
 #endif
-                if (n + 4 >= JIT_CAP) return JIT_LONG;
-                opl[n] = 0xFFFD; arg[n] = v_ + 1;
-                n++; at[n] = ((UNS64)1 << 63) | (s_ + 1); opl[n] = 0xFFFD; arg[n] = c_;
-                if (dq_) { n++; at[n] = ((UNS64)1 << 63) | (s_ + 2); opl[n] = 0xFFFD; arg[n] = jit_cbase + (UNS64)JIT_W_TYPE;
-                           n++; at[n] = ((UNS64)1 << 63) | (s_ + 3); opl[n] = JIT_L_EXECUTE;
-                           arg[n] = (UNS64)(uintptr_t)jit_ic[jit_nic < JIT_NIC - 1 ? jit_nic++ : JIT_NIC - 1]; }
+                if (n + 4 >= JIT_MAXOPS) return 0;
+                J[n].l = 0xFFFD; J[n].arg = v_ + 1;
+                n++; J[n].at = ((UNS64)1 << 63) | (s_ + 1); J[n].l = 0xFFFD; J[n].arg = c_;
+                if (dq_) { n++; J[n].at = ((UNS64)1 << 63) | (s_ + 2); J[n].l = 0xFFFD; J[n].arg = jit_cbase + (UNS64)JIT_W_TYPE;
+                           n++; J[n].at = ((UNS64)1 << 63) | (s_ + 3); J[n].l = JIT_L_EXECUTE;
+                           J[n].arg = (UNS64)(uintptr_t)jit_ic[jit_nic < JIT_NIC - 1 ? jit_nic++ : JIT_NIC - 1]; }
                 a = s_ + 1 + c_;     /* 681: CV8's strings unpadded (cv8.4's (S")8) */
             }
 #endif
@@ -999,41 +981,41 @@ static inline __attribute__((always_inline)) uint32_t jit_body(UNS64 w, UNS64 a,
             jitlog_op = (int)L;
 #endif
             if (L >= (unsigned)JIT_NOPS || !jit_ops[L].ok) return 0;
-            opl[n] = (unsigned short)L;
+            J[n].l = (unsigned short)L;
             switch (jit_ops[L].opnd) {
-            case 0: arg[n] = (UNS64)(INT64)jit_ops[L].k; break;
-            case 1: arg[n] = BYTE(a); a += 1; break;
-            case 2: arg[n] = LD16(a); a += 2; break;
-            case 3: arg[n] = (UNS64)(INT64)(int32_t)jit_ld32(a); a += 4; break;
-            case 4: arg[n] = (UNS64)jit_ld32(a) | (UNS64)jit_ld32(a + 4) << 32; a += 8; break;
-            case 5: arg[n] = (UNS64)(INT64)(int8_t)BYTE(a); a += 1; break;
-            case 6: arg[n] = a + (UNS64)(INT64)(int8_t)BYTE(a); a += 1; break;
-            case 7: arg[n] = a + (UNS64)(INT64)(int16_t)LD16(a); a += 2; break;
+            case 0: J[n].arg = (UNS64)(INT64)jit_ops[L].k; break;
+            case 1: J[n].arg = BYTE(a); a += 1; break;
+            case 2: J[n].arg = LD16(a); a += 2; break;
+            case 3: J[n].arg = (UNS64)(INT64)(int32_t)jit_ld32(a); a += 4; break;
+            case 4: J[n].arg = (UNS64)jit_ld32(a) | (UNS64)jit_ld32(a + 4) << 32; a += 8; break;
+            case 5: J[n].arg = (UNS64)(INT64)(int8_t)BYTE(a); a += 1; break;
+            case 6: J[n].arg = a + (UNS64)(INT64)(int8_t)BYTE(a); a += 1; break;
+            case 7: J[n].arg = a + (UNS64)(INT64)(int16_t)LD16(a); a += 2; break;
 #if JITVAR
             /* Iteration 342, the gene jitvar: a variable's slot - vf and vs (getstatic, putstatic) as
                a literal of the address, then @ or ! - the address the engine's SLOT() makes */
-            case 8: arg[n] = jit_cbase + (UNS64)LD16(a); a += 2; break;   /* 590: SCALE 0 (TAG2) */
+            case 8: J[n].arg = jit_cbase + (UNS64)LD16(a); a += 2; break;   /* 590: SCALE 0 (TAG2) */
             case 9: { UNS64 t_ = BYTE(a);       /* VARSLOT: two bytes, or three with the top bit */
                 if (t_ & 0x80) { t_ = ((t_ & 0x7F) << 16) | ((UNS64)BYTE(a + 1) << 8) | BYTE(a + 2); a += 3; }
                 else { t_ = (t_ << 8) | BYTE(a + 1); a += 2; }
-                arg[n] = jit_cbase + t_; } break;
+                J[n].arg = jit_cbase + t_; } break;
 #endif
             default: return 0;
             }
 #if JITX || JITDEAD
-            if (JIT_BROPND(&jit_ops[L]) && arg[n] > far) far = arg[n];
+            if (JIT_BROPND(&jit_ops[L]) && J[n].arg > far) far = J[n].arg;
             if (!end && jit_ends(L) && a > far) { n++; end = a; break; }   /* the end: an EXIT no branch reaches past */
 #endif
         }
     }
     if (a != end) return 0;
-    at[n] = end;
+    J[n].at = end;
 #if JITDEAD
     {   UNS64 k_ = end - (w + 1);                        /* 710: the offset's room - the body's bytes, or the NOOPs */
         if (k_ < 4 && jit_ld32(w + 1) >> (8 * k_)) jit_rd[depth] = 1;   /* after its EXIT (read by jit_word alone) */
     }
 #if PROFILE
-    if (BYTE(w) == JIT_CODE && at[0] == w + 1) JITNOTE(w, end);
+    if (BYTE(w) == JIT_CODE && J[0].at == w + 1) JITNOTE(w, end);
 #endif
 #endif
 #if JITX && JITCFA
@@ -1042,17 +1024,17 @@ static inline __attribute__((always_inline)) uint32_t jit_body(UNS64 w, UNS64 a,
            EXIT starting again from the depth its target was given; a backward branch must meet the depth its loop's
            head had. fcp's evalLP: >R at the start, R> ... >R in one arm, R> and EXIT in another - balanced on every
            path, refused by the linear check below.  */
-        signed char dv[JIT_MAXOPS + 1], dt[JIT_MAXOPS + 1]; int d = 0, live = 1, k;
-        for (i = 0; i <= n; i++) dv[i] = dt[i] = -1;
+        int d = 0, live = 1, k;
+        for (i = 0; i <= n; i++) J[i].d = J[i].t = -1;
         for (i = 0; i < n; i++) {
-            if (dt[i] >= 0) { if (live && d != dt[i]) return 0; d = dt[i]; live = 1; }
+            if (J[i].t >= 0) { if (live && d != J[i].t) return 0; d = J[i].t; live = 1; }
             if (!live) continue;                  /* reached by no path yet: a later backward branch to it is refused */
-            dv[i] = (signed char)d;
-            if (opl[i] >= 0xFFFD) continue;
+            J[i].d = (signed char)d;
+            if (J[i].l >= 0xFFFD) continue;
 #if JITLOG
-            jitlog_at = at[i]; jitlog_why = 2;
+            jitlog_at = J[i].at; jitlog_why = 2;
 #endif
-            {   const struct jit_op *o_ = &jit_ops[opl[i]]; int unc_ = 0;
+            {   const struct jit_op *o_ = &jit_ops[J[i].l]; int unc_ = 0;
                 for (j = 0; j < o_->n; j++) {
                     int s = o_->st[j];
                     if (s == S_TOR) { if (d >= 100) return 0; d++; }
@@ -1062,11 +1044,11 @@ static inline __attribute__((always_inline)) uint32_t jit_body(UNS64 w, UNS64 a,
                     else if (s == S_BRANCH || s == S_LEAVE) unc_ = 1;
                 }
                 if (JIT_BROPND(o_)) {                 /* a branch: its target is given this depth */
-                    for (k = 0; k < n && at[k] != arg[i]; k++) ;
+                    for (k = 0; k < n && J[k].at != J[i].arg; k++) ;
                     if (k == n) return 0;
-                    if (k <= i) { if (dv[k] != d) return 0; }
-                    else if (dt[k] >= 0) { if (dt[k] != d) return 0; }
-                    else dt[k] = (signed char)d;
+                    if (k <= i) { if (J[k].d != d) return 0; }
+                    else if (J[k].t >= 0) { if (J[k].t != d) return 0; }
+                    else J[k].t = (signed char)d;
                 }
                 if (unc_) live = 0;
             }
@@ -1075,12 +1057,12 @@ static inline __attribute__((always_inline)) uint32_t jit_body(UNS64 w, UNS64 a,
 #elif JITX
     {   int d = 0;                      /* the return stack in order: never below the entry, at it at every EXIT */
         for (i = 0; i < n; i++) {
-            if (opl[i] >= 0xFFFD) continue;      /* 474: a call, or a literal - jitdoes's PFA, the first operation - no return-stack effect */
+            if (J[i].l >= 0xFFFD) continue;      /* 474: a call, or a literal - jitdoes's PFA, the first operation - no return-stack effect */
 #if JITLOG
-            jitlog_at = at[i]; jitlog_why = 2;
+            jitlog_at = J[i].at; jitlog_why = 2;
 #endif
-            for (j = 0; j < jit_ops[opl[i]].n; j++) {
-                int s = jit_ops[opl[i]].st[j];
+            for (j = 0; j < jit_ops[J[i].l].n; j++) {
+                int s = jit_ops[J[i].l].st[j];
                 if (s == S_TOR) d++;
                 else if (s == S_FROMR) { if (!d) return 0; d--; }
                 else if (s == S_RFETCH) { if (!d) return 0; }
@@ -1091,114 +1073,114 @@ static inline __attribute__((always_inline)) uint32_t jit_body(UNS64 w, UNS64 a,
 #endif
     for (i = 0; i < n; i++) {           /* callees first: native, or no translation */
         uint32_t f;
-        if (opl[i] != 0xFFFF || arg[i] == w) continue;
+        if (J[i].l != 0xFFFF || J[i].arg == w) continue;
 #if JITEXEC
-        if (jit_isexec(arg[i])) {                                         /* 476: a call of EXECUTE - its helper; 481: its cache */
-            opl[i] = JIT_L_EXECUTE; arg[i] = (UNS64)(uintptr_t)jit_ic[jit_nic < JIT_NIC - 1 ? jit_nic++ : JIT_NIC - 1]; continue; }
+        if (jit_isexec(J[i].arg)) {                                         /* 476: a call of EXECUTE - its helper; 481: its cache */
+            J[i].l = JIT_L_EXECUTE; J[i].arg = (UNS64)(uintptr_t)jit_ic[jit_nic < JIT_NIC - 1 ? jit_nic++ : JIT_NIC - 1]; continue; }
 #endif
 #if JITDEAD
-        if (BYTE(arg[i]) == JIT_CODE) (void)jit_word(arg[i], depth + 1);   /* 710: then JITN, a NOOP, or still JIT (depth) */
-        if (BYTE(arg[i]) == (UNS8)JITN_CODE) f = jit_ld32(arg[i] + 1);    /* native */
-        else if (BYTE(arg[i]) == JIT_CODE || !BYTE(arg[i])) f = 0;         /* refused for depth, being translated - or a NOOP:
+        if (BYTE(J[i].arg) == JIT_CODE) { jit_J = J + n + 1; (void)jit_word(J[i].arg, depth + 1); jit_J = J; }   /* 710: then JITN, a NOOP, or still JIT (depth) */
+        if (BYTE(J[i].arg) == (UNS8)JITN_CODE) f = jit_ld32(J[i].arg + 1);    /* native */
+        else if (BYTE(J[i].arg) == JIT_CODE || !BYTE(J[i].arg)) f = 0;         /* refused for depth, being translated - or a NOOP:
                                                                               left bytecode, as a field of 0 was */
 #else
-        if (BYTE(arg[i]) == JIT_CODE) {
-            f = jit_ld32(arg[i] + 1);
-            if (f & 0x80000000u) f = jit_word(arg[i], depth + 1);
+        if (BYTE(J[i].arg) == JIT_CODE) {
+            f = jit_ld32(J[i].arg + 1);
+            if (f & 0x80000000u) { jit_J = J + n + 1; f = jit_word(J[i].arg, depth + 1); jit_J = J; }
         }
 #endif
 #if JITX
-        else if (BYTE(arg[i]) == JIT_DOVAR) {         /* a variable: its address, a literal */
-            arg[i] = (arg[i] + 5 + CELL_BYTES - 1) & ~(UNS64)(CELL_BYTES - 1); opl[i] = 0xFFFD; continue;   /* 460: a cell's alignment - 4 at 32 bits, as L_dovar's */
+        else if (BYTE(J[i].arg) == JIT_DOVAR) {         /* a variable: its address, a literal */
+            J[i].arg = (J[i].arg + 5 + CELL_BYTES - 1) & ~(UNS64)(CELL_BYTES - 1); J[i].l = 0xFFFD; continue;   /* 460: a cell's alignment - 4 at 32 bits, as L_dovar's */
         }
 #if JITINL
-        else if (jit_inl1(arg[i], &opl[i], &arg[i])) continue;     /* one operation: inline */
+        else if (jit_inl1(J[i].arg, &J[i].l, &J[i].arg)) continue;     /* one operation: inline */
 #endif
         else {                                      /* a word without the header: translated once */
-            uint32_t *k = jit_kslot(arg[i]);
+            uint32_t *k = jit_kslot(J[i].arg);
             if (!k) return 0;
-            if (*k & 0x80000000u) { *k = 1; *k = jit_body(arg[i], arg[i], 0, depth + 1);
+            if (*k & 0x80000000u) { *k = 1; jit_J = J + n + 1; *k = jit_body(J[i].arg, J[i].arg, 0, depth + 1); jit_J = J;
                 if (!*k && jit_deep) *k = 0x80000000u;                 /* 490: refused for depth - not yet, not never */
 #if JITLOG
-                if (!*k) jitlog_refused(arg[i]);
+                if (!*k) jitlog_refused(J[i].arg);
 #endif
             }
-            f = *k;
+            f = *k & 0x80000000u ? 0 : *k;      /* 792: 490's not yet is no code either - the caller had called that address: a wild jump */
         }
 #else
         else return 0;
 #endif
 #if JITLOG
-        if (f < 2) { jitlog_at = arg[i]; jitlog_why = 4; }
-        jitlog_note('C', w, arg[i], f);                 /* scratch: each callee's decision */
+        if (f < 2) { jitlog_at = J[i].arg; jitlog_why = 4; }
+        jitlog_note('C', w, J[i].arg, f);                 /* scratch: each callee's decision */
 #endif
 #if JITEXEC
         if (f < 2) {                                        /* 486: a cold word left bytecode - called through the helper */
             static const long cold_[] = { JIT_W_COLD }; int c_;
             for (c_ = 0; c_ < (int)(sizeof cold_ / sizeof cold_[0]); c_++)
-                if (cold_[c_] >= 0 && arg[i] == jit_cbase + (UNS64)cold_[c_]) break;
+                if (cold_[c_] >= 0 && J[i].arg == jit_cbase + (UNS64)cold_[c_]) break;
             if (c_ < (int)(sizeof cold_ / sizeof cold_[0])) {
                 cell *ic_ = jit_ic[jit_nic < JIT_NIC - 1 ? jit_nic++ : JIT_NIC - 1];
-                ic_[1] = 0; ic_[0] = (cell)arg[i]; ic_[2] = 0;
-                opl[i] = JIT_L_CALLX; arg[i] = (UNS64)(uintptr_t)ic_; continue;
+                ic_[1] = 0; ic_[0] = (cell)J[i].arg; ic_[2] = 0;
+                J[i].l = JIT_L_CALLX; J[i].arg = (UNS64)(uintptr_t)ic_; continue;
             }
         }
 #endif
         if (f < 2) return 0;
-        arg[i] = (UNS64)(uintptr_t)(jit_mem + f); opl[i] = 0xFFFE;
+        J[i].arg = (UNS64)(uintptr_t)(jit_mem + f); J[i].l = 0xFFFE;
     }
 #if JITK
     memset(jitk_tg, 0, (size_t)n + 1);  /* the branch targets: state 1 there */
     for (i = 0; i < n; i++)
-        if (opl[i] < 0xFFFD && JIT_BROPND(&jit_ops[opl[i]])) {
-            for (j = 0; j < n && at[j] != arg[i]; j++) ;
+        if (J[i].l < 0xFFFD && JIT_BROPND(&jit_ops[J[i].l])) {
+            for (j = 0; j < n && J[j].at != J[i].arg; j++) ;
             if (j < n) jitk_tg[j] = 1;
         }
     jitk_cs = 1;
 #endif
 #if JITFUSE
-    jit_fuse(n, opl, arg, at);          /* 507: after the callees are translated - jit_fz is shared, as jitk_tg */
+    jit_fuse(n, J);          /* 507: after the callees are translated - jit_fz is shared, as jitk_tg */
 #endif
     for (i = 0; i < n; i++) {           /* sizes, and every stencil usable */
-        nat[i] = size;
+        J[i].nat = size;
 #if JITFUSE && !JITK
         if (i > 0 && jit_fz[i - 1]) continue;             /* 507: copied with the pair before */
         if (jit_fz[i]) { size += (uint32_t)jit_len(jit_fz[i]); continue; }
 #endif
 #if JITLOG
-        jitlog_at = at[i]; jitlog_why = 3;
+        jitlog_at = J[i].at; jitlog_why = 3;
 #endif
 #if JITK
         {
-            int st_[16], wh_[16], m_ = jitk_op(i, n, opl, arg, at, st_, wh_), q_;
+            int st_[16], wh_[16], m_ = jitk_op(i, n, J, st_, wh_), q_;
             if (m_ < 0) return 0;
             for (q_ = 0; q_ < m_; q_++) {
                 int s = st_[q_];
-                if (!jit_usable(s) || (wh_[q_] >= 0 && opl[i] < 0xFFFD && jit_st[s].njump && !JIT_BROPND(&jit_ops[opl[i]]))) return 0;
+                if (!jit_usable(s) || (wh_[q_] >= 0 && J[i].l < 0xFFFD && jit_st[s].njump && !JIT_BROPND(&jit_ops[J[i].l]))) return 0;
                 size += (uint32_t)jit_len(s);
             }
             continue;
         }
 #endif
 #if JITX
-        if (opl[i] == 0xFFFD) { if (!jit_usable(S_LIT)) return 0; size += (uint32_t)jit_len(S_LIT); continue; }
+        if (J[i].l == 0xFFFD) { if (!jit_usable(S_LIT)) return 0; size += (uint32_t)jit_len(S_LIT); continue; }
 #endif
 #if JITTAIL
-        if (opl[i] >= 0xFFFE) {
-            int c = (tl[i] = (unsigned char)jit_tail(i, n, opl, arg, at)) ? S_BRANCH : S_CALL;
+        if (J[i].l >= 0xFFFE) {
+            int c = (J[i].t = (unsigned char)jit_tail(i, n, J)) ? S_BRANCH : S_CALL;
             if (!jit_usable(c)) return 0;
             size += (uint32_t)jit_len(c); continue;
         }
 #else
-        if (opl[i] >= 0xFFFE) { if (!jit_usable(S_CALL)) return 0; size += (uint32_t)jit_len(S_CALL); continue; }
+        if (J[i].l >= 0xFFFE) { if (!jit_usable(S_CALL)) return 0; size += (uint32_t)jit_len(S_CALL); continue; }
 #endif
-        for (j = 0; j < jit_ops[opl[i]].n; j++) {
-            int s = jit_ops[opl[i]].st[j];
-            if (!jit_usable(s) || (jit_st[s].njump && !JIT_BROPND(&jit_ops[opl[i]]))) return 0;
+        for (j = 0; j < jit_ops[J[i].l].n; j++) {
+            int s = jit_ops[J[i].l].st[j];
+            if (!jit_usable(s) || (jit_st[s].njump && !JIT_BROPND(&jit_ops[J[i].l]))) return 0;
             size += (uint32_t)jit_len(s);
         }
     }
-    nat[n] = size;
+    J[n].nat = size;
     off = (jit_used + 15) & ~15u;
 #if JITLOG
     if (off + size > JIT_MEM) { jitlog_at = w; jitlog_why = 5; }
@@ -1208,33 +1190,33 @@ static inline __attribute__((always_inline)) uint32_t jit_body(UNS64 w, UNS64 a,
     jitk_cs = 1;
 #endif
     for (i = 0; i < n; i++) {           /* copy and patch */
-        unsigned char *p = jit_mem + off + nat[i];
+        unsigned char *p = jit_mem + off + J[i].nat;
         const struct jit_op *o;
         UNS64 jt = 0;
         int lit = 1;
 #if JITFUSE && !JITK
         if (i > 0 && jit_fz[i - 1]) continue;             /* 507 */
-        if (jit_fz[i]) { o = &jit_ops[opl[i]]; jit_put(p, jit_fz[i], JIT_LITOPND(o) ? arg[i] : (UNS64)(INT64)o->k, 0, 0); continue; }
+        if (jit_fz[i]) { o = &jit_ops[J[i].l]; jit_put(p, jit_fz[i], JIT_LITOPND(o) ? J[i].arg : (UNS64)(INT64)o->k, 0, 0); continue; }
 #endif
 #if JITK
         {
-            int st_[16], wh_[16], m_ = jitk_op(i, n, opl, arg, at, st_, wh_), q_;
-            const struct jit_op *o_ = opl[i] < 0xFFFD ? &jit_ops[opl[i]] : 0;
+            int st_[16], wh_[16], m_ = jitk_op(i, n, J, st_, wh_), q_;
+            const struct jit_op *o_ = J[i].l < 0xFFFD ? &jit_ops[J[i].l] : 0;
             if (m_ < 0) return 0;
             if (o_ && JIT_BROPND(o_)) {              /* a branch: to one of this word's operations */
-                for (j = 0; j < n && at[j] != arg[i]; j++) ;
+                for (j = 0; j < n && J[j].at != J[i].arg; j++) ;
                 if (j == n) return 0;
-                jt = (UNS64)(uintptr_t)(jit_mem + off + nat[j]);
+                jt = (UNS64)(uintptr_t)(jit_mem + off + J[j].nat);
             }
             for (q_ = 0; q_ < m_; q_++) {
                 int s = st_[q_];
                 if (wh_[q_] == -2) {                /* the call, or the tail call's jump */
-                    UNS64 to = opl[i] == 0xFFFF ? (UNS64)(uintptr_t)(jit_mem + off) : arg[i];
+                    UNS64 to = J[i].l == 0xFFFF ? (UNS64)(uintptr_t)(jit_mem + off) : J[i].arg;
                     p = s == S_CALL ? jit_put(p, S_CALL, 0, 0, to) : jit_put(p, S_BRANCH, 0, to, 0);
                 } else if (wh_[q_] == -1) p = jit_put(p, s, 0, 0, 0);       /* a canonicaliser */
                 else {
-                    UNS64 v = o_ ? (UNS64)(INT64)o_->k : arg[i];               /* no o_: jitx's literal */
-                    if (o_ && jit_st[s].imm >= 0 && lit && JIT_LITOPND(o_)) { v = arg[i]; lit = 0; }
+                    UNS64 v = o_ ? (UNS64)(INT64)o_->k : J[i].arg;               /* no o_: jitx's literal */
+                    if (o_ && jit_st[s].imm >= 0 && lit && JIT_LITOPND(o_)) { v = J[i].arg; lit = 0; }
                     p = jit_put(p, s, v, jt, 0);
                 }
             }
@@ -1243,63 +1225,38 @@ static inline __attribute__((always_inline)) uint32_t jit_body(UNS64 w, UNS64 a,
         }
 #endif
 #if JITX
-        if (opl[i] == 0xFFFD) { jit_put(p, S_LIT, arg[i], 0, 0); continue; }
+        if (J[i].l == 0xFFFD) { jit_put(p, S_LIT, J[i].arg, 0, 0); continue; }
 #endif
-        if (opl[i] >= 0xFFFE) {
+        if (J[i].l >= 0xFFFE) {
 #if JITTAIL
-            UNS64 to = opl[i] == 0xFFFF ? (UNS64)(uintptr_t)(jit_mem + off) : arg[i];
-            if (tl[i]) jit_put(p, S_BRANCH, 0, to, 0);      /* a tail call: a jump */
+            UNS64 to = J[i].l == 0xFFFF ? (UNS64)(uintptr_t)(jit_mem + off) : J[i].arg;
+            if (J[i].t) jit_put(p, S_BRANCH, 0, to, 0);      /* a tail call: a jump */
             else jit_put(p, S_CALL, 0, 0, to);
 #else
-            jit_put(p, S_CALL, 0, 0, opl[i] == 0xFFFF ? (UNS64)(uintptr_t)(jit_mem + off) : arg[i]);
+            jit_put(p, S_CALL, 0, 0, J[i].l == 0xFFFF ? (UNS64)(uintptr_t)(jit_mem + off) : J[i].arg);
 #endif
             continue;
         }
-        o = &jit_ops[opl[i]];
+        o = &jit_ops[J[i].l];
         if (JIT_BROPND(o)) {             /* a branch: to one of this word's operations */
-            for (j = 0; j < n && at[j] != arg[i]; j++) ;
+            for (j = 0; j < n && J[j].at != J[i].arg; j++) ;
             if (j == n) return 0;
-            jt = (UNS64)(uintptr_t)(jit_mem + off + nat[j]);
+            jt = (UNS64)(uintptr_t)(jit_mem + off + J[j].nat);
         }
         for (j = 0; j < o->n; j++) {    /* the operand's value fills the first literal hole; k the rest */
             int s = o->st[j];
             UNS64 v = (UNS64)(INT64)o->k;
-            if (jit_st[s].imm >= 0 && lit && JIT_LITOPND(o)) { v = arg[i]; lit = 0; }
+            if (jit_st[s].imm >= 0 && lit && JIT_LITOPND(o)) { v = J[i].arg; lit = 0; }
             p = jit_put(p, s, v, jt, 0);
         }
     }
 #if PROFILE && JIT_PRICE
     for (i = 0; i < n; i++)
-        JITPRICE(w, at[i], opl[i], (opl[i] < 0xFFFD && JIT_BROPND(&jit_ops[opl[i]])) ? arg[i] : 0);
+        JITPRICE(w, J[i].at, J[i].l, (J[i].l < 0xFFFD && JIT_BROPND(&jit_ops[J[i].l])) ? J[i].arg : 0);
 #endif
     jit_used = off + size;
     return off;
 }
-#if JITFEW
-static __attribute__((noinline, cold)) uint32_t jit_body_big(UNS64 w, UNS64 a, UNS64 end, int depth) {
-    UNS64 at[JIT_MAXOPS + 1], arg[JIT_MAXOPS]; uint32_t nat[JIT_MAXOPS + 1]; unsigned short opl[JIT_MAXOPS];
-#if JITTAIL
-    unsigned char tl[JIT_MAXOPS];
-#else
-    unsigned char tl[1];
-#endif
-    return jit_body_(w, a, end, depth, JIT_MAXOPS, at, arg, nat, opl, tl);
-}
-#if JITX
-static __attribute__((noinline)) uint32_t jit_body(UNS64 w, UNS64 a, UNS64 end, int depth) {
-#else
-static inline __attribute__((always_inline)) uint32_t jit_body(UNS64 w, UNS64 a, UNS64 end, int depth) {
-#endif
-    UNS64 at[JIT_FEWOPS + 1], arg[JIT_FEWOPS]; uint32_t nat[JIT_FEWOPS + 1], f; unsigned short opl[JIT_FEWOPS];
-#if JITTAIL
-    unsigned char tl[JIT_FEWOPS];
-#else
-    unsigned char tl[1];
-#endif
-    f = jit_body_(w, a, end, depth, JIT_FEWOPS, at, arg, nat, opl, tl);
-    return f == JIT_ROOM ? jit_body_big(w, a, end, depth) : f;
-}
-#endif
 #endif
 
 #ifdef JIT_SCAN_MAIN

@@ -220,9 +220,11 @@ gene('alignhot', values=range(len(ALIGNV)), show=lambda v: 'alignhot=%s' % ALIGN
 gene('jitgen', needs=lambda g, e: jit_on(g))
 JITGEN1 = ('jitx', 'jitloop', 'jitinl', 'jitmul', 'jitdoes', 'jitexec', 'jitcfa', 'jitvar')
 JITGEN0 = ('jitos', 'jitfuse', 'jittail', 'jitrp', 'jitret', 'jitk', 'jitfew', 'jitdead')
+JITHEADS = (0, 16, 32, 64)
+gene('jithead', values=range(4), needs=lambda g, e: jit_on(g) and e.get('jitgen'))   # Iteration 792: a loop's head at a multiple of 16, 32 or 64 bytes (relf's are at 16; results/jit-origins-792.md)
 gene('jitret', needs=lambda g, e: jit_on(g))   # Iteration 404: EXIT as pop and jmp, not ret - the return predictor's depth (jit.c)
 gene('jitvar', needs=lambda g, e: jit_on(g))   # Iteration 342: vf and vs (getstatic, putstatic) given the JIT
-gene('jitfew', values=range(2), needs=lambda g, e: jit_on(g))    # Iteration 713: the translator's arrays 128 operations long first, 1,024 only for a longer word - their pages (results/drafts/early-computers-713.md)
+gene('jitfew', values=range(2), needs=lambda g, e: jit_on(g))    # Iteration 713; 792: retired at 0 (FROZEN) - the translators' operations stand on one stack, as many pages as they take: less memory than 1 gave, no copy of the code
 HASHK_K = 18835   # Iteration 729: the gene hashk's one constant - forth/cv8-hashk.4's literal, engine/vm-lab.c's CHAIN by -DHASHK
 gene('numfirst', values=range(2), needs=lambda g, e: g['enc'] == 'cv8' and g['bytehdr'])   # Iteration 733: a token of digits converted without its lookup - forth/cv8-numfirst.4; the C form with klookup
 gene('chainorder', values=range(2), needs=lambda g, e: g['enc'] == 'cv8' and g['bytehdr'])   # Iteration 732: each chain's most looked-up names first (lab/evolve/chainorder-use.txt), forward links their own form - forth/cv8-chainorder.4
@@ -1133,7 +1135,7 @@ REQUIRE = []
 # the pooled true front of seeds 77-91, the final set or the relf handoff; rtloop now expressed with all eight loop
 # opcodes only (rtloopall_on), so every front design's id stands - a genome with rtloop and fewer reads rtloop dormant.
 FROZEN = {'tail': 0, 'kstack': 0, 'tailpn': 0, 'lean': 1, 'scale': 0, 'varcall': 1, 'sharedcall': 1, 'doesfar': 1,
-          'bytehdr': 1, 'rtloopall': 1}
+          'bytehdr': 1, 'rtloopall': 1, 'jitfew': 0}
 HELD = ('thumb',)   # Iteration 742: genes measured by id only (results/candidates-thumb-742.md) - never mutated or drawn: on x86 a
                     # thumb=1 design is its parent's twin, so a search would breed copies
 def require(g):
@@ -1172,11 +1174,11 @@ def _build(g, d):
     if jit_on(g) and express(g).get('jitrp'):        # Iteration 494, the gene jitrp: the return-stack pointer in a register
         flags += ['-DJITRP=1', '-DJITRP_REG="%s"' % {2: 'rbx', 3: 'r13'}.get(g.get('regpin') or 0, 'r15')]   # clear of regpin's
     if jit_on(g) and g.get('jitgen'): flags.append('-DJITGEN=1')   # Iteration 789: engine/jitgen.c
+    if express(g).get('jithead'): flags.append('-DJITHEAD=%d' % JITHEADS[express(g)['jithead']])   # Iteration 792
     if jit_on(g) and express(g).get('jitvar'): flags.append('-DJITVAR=1')   # Iteration 342: the slot operand's decoding
     if jit_on(g) and os.environ.get('EVOLVE_JITLOG'): flags.append('-DJITLOG=1')   # Iteration 340: jitleft.py --why's build only
     if express(g).get('bfind'): flags.append('-DBFIND=1')   # Iteration 316: THREAD-FIND's and (FIND)'s walk branch-light
     if jit_on(g) and g.get('jitx'): flags.append('-DJITX=1')   # Iteration 108: the translator reaches further
-    if jit_on(g) and express(g).get('jitfew'): flags.append('-DJITFEW=1')   # Iteration 713: the translator's arrays short first (engine/jit.c)
     if express(g).get('hashk'): flags.append('-DHASHK=%d' % HASHK_K)
     if express(g).get('numfirst') and express(g).get('klookup'): flags.append('-DNUMFIRST=1')   # Iteration 733: numfirst's C form - (FIND)
     if express(g).get('chainorder'): flags.append('-DCHAINORDER=1')   # Iteration 732: the engine's PREVNFA reads the forward form   # Iteration 729: the engine's chain hash (vm-lab.c's CHAIN)
@@ -1414,10 +1416,12 @@ APPS_IN = b''.join(open(os.path.join(ROOT, 'lab', 'evolve', 'apps', f), 'rb').re
 FAR_IN = open(os.path.join(ROOT, 'tests', 'core', 'far.fth'), 'rb').read()
 def jit_diff_in():
     """tests/jit's programs as one input (Iteration 501, engines-check.py's; 567: design.py's too): jit-diff.fth and
-    jit-ops.fth (509; its BYE ends the pair - jit-diff's dropped), the extension word sets, jit-marker.fth (515)."""
+    jit-ops.fth (509; its BYE ends the pair - jit-diff's dropped), the extension word sets, jit-marker.fth (515),
+    jit-loops.fth; and first of all, on a system just started, jit-deep.fth (792)."""
     t = lambda *p: open(os.path.join(ROOT, *p), 'rb').read()
-    return ((t('tests', 'jit', 'jit-diff.fth') + t('tests', 'jit', 'jit-ops.fth')).replace(b'\nBYE\n', b'\n')
-            + b''.join(t('forth', f) + b'\n' for f in ('extend.4', 'coreext.4')) + t('tests', 'jit', 'jit-marker.fth'))
+    return ((t('tests', 'jit', 'jit-deep.fth') + t('tests', 'jit', 'jit-diff.fth') + t('tests', 'jit', 'jit-ops.fth')).replace(b'\nBYE\n', b'\n')
+            + b''.join(t('forth', f) + b'\n' for f in ('extend.4', 'coreext.4')) + t('tests', 'jit', 'jit-marker.fth').replace(b'\nBYE\n', b'\n')
+            + t('tests', 'jit', 'jit-loops.fth') + b'\nBYE\n')
 FULL_IN = open(os.path.join(ROOT, 'tests', 'core', 'full.fth'), 'rb').read()
 HAND_MADE = []
 def hand_made(g):
