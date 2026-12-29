@@ -113,7 +113,8 @@ probe)
 start)
     [ -s "$R/hosts" ] || exit 0
     rep=$(ls -d "$(dirname "$CHAIN")"/archived-*/build/evolve/report.md 2>/dev/null | sort | tail -1)
-    [ -n "$rep" ] || { note all "no archived front to sample - skipped"; exit 0; }
+    # 795: a line with its designs in the bundle (--ready), or another line's (--from), samples no front
+    [ -n "$rep" ] || ! conf | grep -v -e ' --ready ' -e ' --from ' | grep -q . || { note all "no archived front to sample - skipped"; exit 0; }
     git -C "$REPO" bundle create "$R/repo.bundle" HEAD > /dev/null 2>&1 || { note all "git bundle failed - skipped"; exit 0; }
     # Iteration 331: a check is a host and a mode - dream.lan has two (64-bit and 32-bit x86) -
     # each with its own directories; one host's checks run one after another (run.sh waits on the

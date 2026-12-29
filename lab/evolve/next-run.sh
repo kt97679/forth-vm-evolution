@@ -365,9 +365,14 @@ if [ -z "${NEXT_RUN_DETACHED:-}" ]; then
         export NEXT_RUN_CHAIN
         # Iteration 315: the remote checks' hosts tried here, where it is seen (lab/evolve/REMOTES)
         # 580: a chain with no seed step too, when a REMOTES line asks for designs by id (--also) - the final pick's chain B
+        # 795: or brings its engines with the bundle (--ready) - 794's only line had that alone, and the chain ran without its host, saying nothing
+        n=$(sed -n '/^[^#]/p' "$REMOTES_FILE" 2> /dev/null | grep -c .)
         case " $* $THEN " in *" seed "*) sh lab/evolve/remote-checks.sh probe "$NEXT_RUN_CHAIN" || true ;;
-            *) if sed -n '/^[^#]/p' "$REMOTES_FILE" 2> /dev/null | grep -q -e '--also'; then
+            *) if sed -n '/^[^#]/p' "$REMOTES_FILE" 2> /dev/null | grep -q -e ' --also ' -e ' --ready '; then
                    sh lab/evolve/remote-checks.sh probe "$NEXT_RUN_CHAIN" || true; fi ;; esac
+        if [ "$n" -gt 0 ] && [ ! -s "$NEXT_RUN_CHAIN/remote/hosts" ]; then
+            say "NOTE: REMOTES has $n line(s) and NO remote host takes part in this chain - if it was to measure one: sh lab/evolve/next-run.sh stop"
+        elif [ "$n" -gt 0 ]; then say "remote hosts in this chain: $(cut -d' ' -f1 "$NEXT_RUN_CHAIN/remote/hosts" | sort -u | tr '\n' ' ')- its archive comes when they are done"; fi
     fi
     case " ${TOOL:-} $THEN " in *" counters.py "*|*" missmap.py "*|*" clockcheck.py "*|*" loadtest.py "*)   # Iteration 294: missmap.py too; 545: clockcheck.py; 718: loadtest.py's counters
         if [ -z "${PERF_HOLD_START:-}" ]; then
