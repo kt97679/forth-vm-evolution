@@ -163,7 +163,7 @@ sieve's. Inlining short words at run time frees nothing for the JIT.
 ## The second JIT: the code made, not copied (Iterations 788-789)
 
 `engine/jitgen.c`, the gene `jitgen`. The idea is relf's (its `forth/jit.4`, Iteration 1018 there): not to copy what a C compiler
-made of each operation, but to make machine code for the word, x86-64 and x86-32. It reads bytecode as `jit.c` does, through the
+made of each operation, but to make machine code for the word, x86-64, x86-32 and (Iteration 793, below) 32-bit ARM. It reads bytecode as `jit.c` does, through the
 same table (`vm-jit-ops.h`), and keeps the same promises: a word is translated at its first call, whole or not at all, and an
 image without the JIT runs the same. What it can do that stencils cannot: hold the top of the stack in registers across
 operations (five items, two at 32 bits), a loop's index in one, a comparison in the flags for the branch after it, a number or an
@@ -173,7 +173,7 @@ One file of about 650 lines for the 1,750 of `jit.c`, `spn-stencils.c` and `spn-
 depend on the compiler's version. Measured (791; the Ryzen and the i7, 26 designs): the best takes 30 % less time on x86-64 and 22 % less on
 x86-32 than the best of the stencils' JIT, designs/best-all-round. It holds every table gene at 1 and knows nothing of `jitfuse`, `jittail`, `jitrp`, `jitret`,
 `jitk`, `jitfew`, `jitdead`, `jitos`. Its limits: the engine linked below 2 GB (static, or `-no-pie`), and the dictionary there too, so
-that an address is an operand; x86 only. The stencils' JIT stays: its engine is 6 KB smaller, small-jit's.
+that an address is an operand. The stencils' JIT, x86's only, stays: its engine is 6 KB smaller, small-jit's.
 
 **What a translation may remember** (789). A word without the JIT's header - a constant, a `DOES>` child - is remembered by its
 address and its bytes, since `MARKER` may put another in its place. A child's bytes name its `DOES>` code by address alone: after
@@ -196,3 +196,22 @@ for its flags alone (half a per cent for 190 bytes). Words of up to 16 operation
 **A word refused for its depth** (792). A chain of calls deeper than 16 is not translated at once. A word of the image so refused was marked "not yet" with a number the
 caller then took for its code's address, in both JITs since 490: thirteen words, each calling the next, and a `.` at the bottom ended in a wild
 jump. `tests/jit/jit-deep.fth` has the chains, first in the tests, on a system just started.
+
+## On 32-bit ARM (Iteration 793)
+
+`engine/jitgen-arm.h`, about 380 lines, takes the place of `jitgen.c`'s x86 half in an ARM build: the same items, the same state at joins and calls, one function an
+operation, A32 instructions for any ARMv7-A processor; the engine around it in A32 or Thumb-2. What the processor makes different:
+
+- Three operands and loads apart from arithmetic: nothing is copied before an addition. An operand may be shifted, so a shift by a number waits for what uses
+  it, and a load or a store moves the stack pointer beside it.
+- Registers enough: five items held, a loop's index and its limit too; the return address stays in LR in a word that calls nothing, or only as its last act.
+- An address takes two instructions to make. One register holds an address in the image for the whole run, another the last far one used; what lies within 4 KB of
+  either takes none, or one.
+- `+LOOP` by a number is four instructions: past the limit if what is past it is less than the step.
+- No divide (a Cortex-A9 has none): `UM/MOD` is a call of C, as `FILL` is.
+- The instruction cache does not see what is written: it is told once a translation, before any of the code runs. The emulator needs none of this, so no test
+  there would miss it: the proof was a build that writes its code to one place and runs it from another, copying across only what it tells the cache about.
+- The code's room is 1 MB of the engine's own .bss, since a branch reaches 32 MB; what is not used takes no memory. Where the system refuses to make it executable, the engine interprets.
+
+Counted under the emulator (instructions run, seven workloads): 0.20 of portable-fastest's, 0.91 without the JIT. A count is not a time; the time on the Tegra is Iteration 793's
+measurement, and until it is in, designs/ ships the JIT for x86 alone. The engine is 26 KB in Thumb-2, 36 in A32, 16 without the JIT. By GCC it is 27 KB and runs the same code.

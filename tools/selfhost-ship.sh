@@ -76,6 +76,8 @@ for n in $NAMES; do
         keep "$n" "4-byte cells: $(why "$BK/c4")"; rm -rf "$BK"; continue
     fi
     rm -rf "$BK"
+    # 793: a JIT design's ARM build runs the same image32.img: its layout lines too (export-arm.py checks that nothing else differs)
+    [ -f "$DS/$n/srcarm/vm-jit-ops.h" ] && cp "$DS/$n/$S32/vm-jit-ops.h" "$DS/$n/srcarm/"
     # 774: the rules written again each time, local paths (773's said ../selfhost.sh and ../forth/); trailing blank
     # lines dropped first, so a second run writes the same file
     sed -i '/^# `make selfhost` (`selfhost32`)/,/^\.PHONY: selfhost selfhost32/d' "$M"

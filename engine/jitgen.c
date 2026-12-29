@@ -1,6 +1,6 @@
 /*
  *  jitgen.c - the lazy JIT that makes machine code itself (Iterations 788-789, the gene jitgen), in the place of
- *  jit.c's copied stencils: x86-64 and x86-32. The idea is relf's (its forth/jit.4).
+ *  jit.c's copied stencils: x86-64 and x86-32, and 32-bit ARM (jitgen-arm.h). The idea is relf's (its forth/jit.4).
  *
  *  A colon word is translated at its first call, whole or not at all, and the words it calls before it. jit_body
  *  reads the bytecode into a list of operations, checks that the return stack balances, lays the short words it
@@ -9,6 +9,8 @@
  *    a register plus an offset;  a number;  a cell of the stack in memory, not read yet;  a condition in the flags.
  *  So a DUP is no code, `1+ 1+ @` one load, `= IF` a compare and a jump. Where paths meet - a branch, its target, a
  *  call - the state is always the same (canon): the top in TOS, the rest in memory.
+ *
+ *  What reads a word is the same for every processor; what makes its code is here for x86, in jitgen-arm.h for ARM.
  *
  *  Registers: SPR the data stack, its cells under the top; RPR the return stack; IX the innermost loop's index - the
  *  outer index and the loop's limit are on the return stack, two cells as the interpreter's; TOS and the pool the
@@ -77,11 +79,17 @@ static const UNS8 jit_esc[256] = {
 #endif
 #if defined(__x86_64__)
 #define ENTER
-#else
+#elif defined(__i386__)
 #define ENTER __attribute__((regparm(3)))
 #endif
+#if defined(__arm__)
+#define HELPER ASMREF
+ASMREF UNS8 g_code[JIT_MEM] __attribute__((aligned(4096)));
+#define jit_mem g_code
+#else
 #define HELPER ASMREF __attribute__((force_align_arg_pointer)) ENTER      /* called from native code */
 ASMREF unsigned char *jit_mem;
+#endif
 static uint32_t jit_used = JIT_START;     /* offsets 0 and 1 mean: not native; 8 is the sentinel's */
 static UNS8 jit_sentinel[5];
 ASMREF ucell jit_rp;                      /* the return stack where C and native code meet */
@@ -99,7 +107,20 @@ HELPER spn_st jit_throw0(cell *sp, cell tos) { (void)tos; jit_rip = 0; jit_tsp =
 HELPER spn_st jit_resume0(cell *sp, cell tos, cell ip) { *--sp = tos; jit_tsp = sp; jit_ttos = -1; jit_rip = (UNS64)ip; __builtin_longjmp(jit_tb, 1); }
 static uint32_t jit_ld32(UNS64 a) { uint32_t v_; memcpy(&v_, (const void *)(ucell)a, 4); return v_; }
 static void jit_st32(UNS64 a, uint32_t x) { memcpy((void *)(ucell)a, &x, 4); }
+/* an operation: where it is; where its code is, an offset in jit_mem - before it is laid the last jump to it that waits, 1 none,
+   2 none and a loop's head, 0 nothing jumps to it; its number; the return stack's depth; what I or R@ is really, S_RFETCH or S_I, or RF_NOEXIT, its EXIT
+   left out; its operand. A word's operations stand on one stack, those of a word its caller waits for above the caller's: as
+   many pages as they take (792: they were an array of 1024 in each call's frame, 24 KB, and where the compiler probes a frame
+   every page of it was touched) */
+struct g_op { uint32_t at, nat; unsigned short l; signed char d; UNS8 rf; UNS64 x; };
+#define RF_NOEXIT 255
+#define JIT_OPROOM (4 * JIT_MAXOPS)
+static struct g_op g_ops[JIT_OPROOM], *g_o = g_ops;      /* g_o: the word's own */
+static int g_i, g_dead;
 /* ---- the code maker ---- */
+#if defined(__arm__)
+#include "jitgen-arm.h"
+#else
 #if defined(__x86_64__)
 #define X64 1
 enum { AX, CX, DX, SPR, XSP, RPR, TOS, DI, R8, R9, R10, R11, IX };
@@ -314,16 +335,6 @@ __asm__(".text\n" G_NAMES
 "g_ummod: test %ecx,%ecx; jz 2b; cmp %ecx,%edx; jb 3f; push %eax; mov %edx,%eax; xor %edx,%edx; div %ecx; pop %eax; 3: div %ecx; ret\n"
 "g_fill: push %edi; mov 4(%ebx),%edi; mov (%ebx),%ecx; mov %esi,%eax; mov 8(%ebx),%esi; add $12,%ebx; test %ecx,%ecx; jle 4f; rep stosb; 4: pop %edi; ret\n");
 #endif
-/* an operation: where it is; where its code is, an offset in jit_mem - before it is laid the last jump to it that waits, 1 none,
-   2 none and a loop's head, 0 nothing jumps to it; its number; the return stack's depth; what I or R@ is really, S_RFETCH or S_I, or RF_NOEXIT, its EXIT
-   left out; its operand. A word's operations stand on one stack, those of a word its caller waits for above the caller's: as
-   many pages as they take (792: they were an array of 1024 in each call's frame, 24 KB, and where the compiler probes a frame
-   every page of it was touched) */
-struct g_op { uint32_t at, nat; unsigned short l; signed char d; UNS8 rf; UNS64 x; };
-#define RF_NOEXIT 255
-#define JIT_OPROOM (4 * JIT_MAXOPS)
-static struct g_op g_ops[JIT_OPROOM], *g_o = g_ops;      /* g_o: the word's own */
-static int g_i, g_dead;
 /* a jump between a word's operations: back known, on patched as its target is laid - till then it holds the one that waits before it */
 static void jump(int cc, int t) {
     uint32_t *q = &g_o[t].nat; cell e = (cell)*q; int back = t <= g_i;
@@ -405,6 +416,12 @@ static int jit_init(void) {                           /* the code within a call'
     }
     return 1;
 }
+#define G_PAD(k) for (k = (int)(-(ucell)gp & (JITHEAD - 1)); k--; ) b1(k & 3 ? 0x66 : 0x90)       /* NOOPs of up to four bytes */
+#define G_PATCH(f, here) jit_st32((UNS64)(ucell)(jit_mem + (f)), (here) - (f) - 4)      /* the jump at f, which waited, lands here */
+#define G_WAIT(x) (x)
+#define G_LAND()
+#define G_CLEAN(depth)
+#endif
 #define g_in(f, sp, tos) g_enter(sp, tos, jit_mem + (f))
 static int jit_call(uint32_t f, cell *sp, cell tos, spn_st *r) {
     void *tb[5]; void **prev = jit_tb; jit_tb = tb;
@@ -519,13 +536,14 @@ static uint32_t jit_word(UNS64 w, int depth) {
     jit_st32(w + 1, 0);
     f = jit_body(w, w + 5, w + 5 + (orig & 0x7FFFFFFFu), depth);
     if (f) jit_st32(w + 1, f); else if (jit_deep && depth) jit_st32(w + 1, orig);
+    G_CLEAN(depth);
     return f;
 }
 static uint32_t g_find(UNS64 w, int depth) {          /* a word's native offset, translated now if it was not; under 2: none */
     uint32_t f, *k;
     if (BYTE(w) == JIT_CODE) { f = jit_ld32(w + 1); return f & 0x80000000u ? jit_word(w, depth) : f; }
     if (!(k = jit_kslot(w))) return 0;
-    if (*k & 0x80000000u) { *k = 1; f = jit_body(w, w, 0, depth); k = jit_kslot(w); *k = !f && jit_deep && depth ? 0x80000000u : f; }
+    if (*k & 0x80000000u) { *k = 1; f = jit_body(w, w, 0, depth); k = jit_kslot(w); *k = !f && jit_deep && depth ? 0x80000000u : f; G_CLEAN(depth); }
     return *k & 0x80000000u ? 0 : *k;                 /* 792: refused for its depth, not yet, is no code either: its caller had jumped there */
 }
 HELPER spn_st jit_exec(cell *sp, cell tos, cell xt) {
@@ -543,6 +561,24 @@ static int g_tail(int k, int n, const struct g_op *o) {   /* is EXIT all that co
     }
     return 0;
 }
+#if defined(__arm__)
+/* the word's first instruction, where it calls and comes back: the return address on the stack */
+static void g_entry(const struct g_op *o, int n) {
+    int i, j;
+    g_leaf = 1;
+    for (i = 0; i < n; i++) {
+        if (o[i].l == O_LIT) continue;
+        if (o[i].l >= O_NAT) { if (!g_tail(i + 1, n, o)) g_leaf = 0; continue; }
+        for (j = 0; j < jit_ops[o[i].l].n; j++) switch (jit_ops[o[i].l].st[j]) { case S_UMMOD: case S_FILL: case S_EXECUTE: case S_CALLX: g_leaf = 0; }
+    }
+    if (!g_leaf) lay(0xE52DE004u);
+    G_LAND();
+}
+static int g_out(int t) { return IS1(g_o[t].l, S_EXIT); }
+#define G_ENTRY(o, n) g_entry(o, n)
+#else
+#define G_ENTRY(o, n)
+#endif
 #define PSEUDO 0xFFFFFFFFu           /* where an operation is that the bytecode has not: no branch lands on it */
 static void g_new(struct g_op *p, UNS64 at, int l, UNS64 x) { p->at = (uint32_t)at; p->nat = 0; p->x = x; p->l = (unsigned short)l; p->d = 0; p->rf = 0; }
 static uint32_t jit_body(UNS64 w, UNS64 a, UNS64 end, int depth) {
@@ -635,13 +671,15 @@ static uint32_t jit_body(UNS64 w, UNS64 a, UNS64 end, int depth) {
     off = (jit_used + 15) & ~15u;
     if (off + 128 * (uint32_t)n + 64 > JIT_MEM) return 0;
     gp = jit_mem + off; g_dead = 0; g_pend = 0; canon();
+    G_ENTRY(o, n);
     for (i = 0; i < n; i++) {
         const struct jit_op *q = &jit_ops[o[i].l]; int lit, t = 0;
         g_i = i;
         if ((f = o[i].nat)) { if (!g_dead) { pend(0); flush(); } canon(); g_dead = 0; }
-        if (JITHEAD && f == 2) for (k = (int)(-(ucell)gp & (JITHEAD - 1)); k--; ) b1(k & 3 ? 0x66 : 0x90);       /* NOOPs of up to four bytes */
+        if (JITHEAD && f == 2) G_PAD(k);
         o[i].nat = (uint32_t)(gp - jit_mem);
-        for (; f > 2; f = at) { at = jit_ld32((UNS64)(ucell)(jit_mem + f)); jit_st32((UNS64)(ucell)(jit_mem + f), o[i].nat - f - 4); }
+        if (f) G_LAND();
+        for (; f > 2; f = at) { at = G_WAIT(jit_ld32((UNS64)(ucell)(jit_mem + f))); G_PATCH(f, o[i].nat); }       /* those that waited for it, each holding the one before */
         if (g_dead) continue;
         if (o[i].l == O_LIT) { prim(S_LIT, (cell)o[i].x, 0); continue; }
         if (o[i].l >= O_NAT) { pend(0); call(jit_mem + (o[i].l == O_CALL ? off : (uint32_t)o[i].x), g_tail(i + 1, n, o) ? 0xE9 : 0xE8); continue; }

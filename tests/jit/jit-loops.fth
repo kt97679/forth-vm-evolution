@@ -23,6 +23,52 @@ VARIABLE HI  VARIABLE LO  VARIABLE ST  9 HI !  2 LO !  3 ST !
 CREATE BB 16 ALLOT  BB 16 255 FILL
 : C1 0 BB C! 300 BB 1+ C! -1 BB 2 + C! 65 BB 3 + C! ;  C1  BB C@ . BB 1+ C@ . BB 2 + C@ . BB 3 + C@ . BB 4 + C@ .
 : C2 ( n -- ) 16 0 DO 0 BB I + C! DUP +LOOP DROP ;  5 C2  BB C@ . BB 5 + C@ . BB 6 + C@ . BB 15 + C@ .
+\ +LOOP by a number, up and down, about its limit and about the wrap: the turns counted, up to 41 (793)
+: P0 ( hi lo -- n ) 0 ROT ROT DO 1+ DUP 40 > IF LEAVE THEN 1 +LOOP ;
+: P1 ( hi lo -- n ) 0 ROT ROT DO 1+ DUP 40 > IF LEAVE THEN 2 +LOOP ;
+: P2 ( hi lo -- n ) 0 ROT ROT DO 1+ DUP 40 > IF LEAVE THEN 3 +LOOP ;
+: P3 ( hi lo -- n ) 0 ROT ROT DO 1+ DUP 40 > IF LEAVE THEN 7 +LOOP ;
+: P4 ( hi lo -- n ) 0 ROT ROT DO 1+ DUP 40 > IF LEAVE THEN 256 +LOOP ;
+: P5 ( hi lo -- n ) 0 ROT ROT DO 1+ DUP 40 > IF LEAVE THEN -1 +LOOP ;
+: P6 ( hi lo -- n ) 0 ROT ROT DO 1+ DUP 40 > IF LEAVE THEN -2 +LOOP ;
+: P7 ( hi lo -- n ) 0 ROT ROT DO 1+ DUP 40 > IF LEAVE THEN -3 +LOOP ;
+: P8 ( hi lo -- n ) 0 ROT ROT DO 1+ DUP 40 > IF LEAVE THEN -7 +LOOP ;
+: P9 ( hi lo -- n ) 0 ROT ROT DO 1+ DUP 40 > IF LEAVE THEN -256 +LOOP ;
+: PP ( hi lo -- ) 2DUP P0 . 2DUP P1 . 2DUP P2 . 2DUP P3 . 2DUP P4 . 2DUP P5 . 2DUP P6 . 2DUP P7 . 2DUP P8 .
+  2DUP P9 . DROP DROP CR ;
+10 0 PP
+0 10 PP
+10 10 PP
+10 9 PP
+9 10 PP
+0 -1 PP
+-1 0 PP
+3 -3 PP
+-3 3 PP
+1024 0 PP
+0 1024 PP
+-1 1 RSHIFT CONSTANT MX  MX 1+ CONSTANT MN
+MX MX 5 - PP
+MN MX 5 - PP
+MN 3 + MX 5 - PP
+MN MN 5 + PP
+MX MN 5 + PP
+MX 3 - MN 5 + PP
+MN MN PP
+MX MX PP
+\ addresses made of an index shifted, a far offset and a small one: kept, spilled, used twice (793: the ARM translator)
+CREATE AA 200 ALLOT  CREATE BA 200 ALLOT  AA 200 7 FILL  BA 200 9 FILL
+: A1 ( i -- ) DUP 2 LSHIFT AA + DUP @ OVER 4 + @ + . 77 SWAP ! BA + C@ . ;  5 A1  0 A1
+: A2 12 0 DO I 2 LSHIFT AA + DUP DUP 8 + I 3 * SWAP ! I SWAP ! DROP LOOP
+  AA @ . AA 44 + @ . AA 52 + @ . ;  A2
+: A3 ( n -- ) 8 LSHIFT DUP 3 LSHIFT OVER 5 + 2 LSHIFT ROT 1 RSHIFT 3 + 1 RSHIFT
+  DUP 2 LSHIFT 1 RSHIFT . . . . ;  3 A3  77 A3
+: A4 ( a b -- ) 2DUP 3 LSHIFT - . 2DUP 3 LSHIFT SWAP - . 2DUP 3 LSHIFT SWAP 1 LSHIFT - .
+  2DUP 4 RSHIFT XOR . 4 RSHIFT SWAP 1 LSHIFT AND . ;  100 7 A4  -5 1000 A4
+: A5 ( a b -- ) 2DUP 2 LSHIFT < . 2DUP 2 LSHIFT SWAP < . 2DUP 1 LSHIFT 6 + = .
+  2 LSHIFT 100 > . 1 LSHIFT 0= . ;  10 2 A5  0 40 A5
+: A6 4 0 DO I 2 LSHIFT AA + I 1 LSHIFT BA + C@ OVER C! 1+ C@ . LOOP ;  A6
+: A7 ( i -- ) DUP 2 LSHIFT AA + SWAP 2 LSHIFT BA + 1 2 3 4 5 + + + + . @ SWAP @ + . ;  3 A7  7 A7
 \ many jumps on to one place: a CASE of forty, its exits all to the end
 
 : J1 ( n -- m ) DUP 0 = IF DROP 1 ELSE DUP 1 = IF DROP 2 ELSE DUP 2 = IF DROP 5 ELSE DUP 3 = IF DROP 10 ELSE DUP 4 =

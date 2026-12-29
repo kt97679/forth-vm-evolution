@@ -7,7 +7,7 @@ as tools/build-stages.sh builds it here with the C library (build/s6-cv8b-32 - t
 were built until Iteration 570; a correct design's output is every design's). A line a design, then the totals: built,
 alive, identical, the engines' sizes; exit 0 only if every design passed.
 
-  on x86-64, no --gcc: the designs the laptop sends the Tegra (cv8, clang, no JIT, from RESULTS.md's {"bin" lines),
+  on x86-64, no --gcc: the designs the laptop sends the Tegra (cv8, clang, no JIT or jitgen's (793), from RESULTS.md's {"bin" lines),
       cross-built (EVOLVE_TARGET=armv7: clang, lld) and run under qemu-arm - outside evolve.py's jail (qemu starts a
       thread), so only designs the laptop already ran. Iteration 570: 40 of seed 82's 193, all passed, 6-16 KB.
   on x86-64, --gcc CC (the Tegra's side, simulated - CC arm-linux-gnueabihf-gcc, which removes gcc-multilib): the
@@ -57,14 +57,14 @@ shutil.rmtree(rd, ignore_errors=True)
 recs = [json.loads(l) for l in open(A[0]) if (l.startswith('{"') and '"genome": {' in l)]
 ex = lambda r: E.express(E.canon(r['genome']))
 if gcc or NATIVE:
-    pick = [{'id': k, 'genome': v, 'speed': 0} for k, v in sorted(E.HUMAN.items()) if not ex({'genome': v}).get('jit')] + [
-            r for r in recs if not ex(r).get('compiler') and not ex(r).get('jit')]
+    pick = [{'id': k, 'genome': v, 'speed': 0} for k, v in sorted(E.HUMAN.items()) if not E.no_arm_jit(ex({'genome': v}))] + [
+            r for r in recs if not ex(r).get('compiler') and not E.no_arm_jit(ex(r))]
 else:
-    pick = [r for r in recs if r['genome'].get('enc', 'cv8') == 'cv8' and ex(r).get('compiler') and not ex(r).get('jit')]
+    pick = [r for r in recs if r['genome'].get('enc', 'cv8') == 'cv8' and ex(r).get('compiler') and not E.no_arm_jit(ex(r))]
 pick.sort(key=lambda r: r.get('speed') or 0)
 if ids: pick = [r for r in pick if r['id'] in ids]
 if n and len(pick) > n: pick = [pick[int(j * (len(pick) - 1) / max(1, n - 1))] for j in range(n)]
-how = 'the host\'s cc, natively' if NATIVE else 'GCC, by %s, under qemu-arm' % gcc if gcc else 'cv8, clang, no JIT, under qemu-arm'
+how = 'the host\'s cc, natively' if NATIVE else 'GCC, by %s, under qemu-arm' % gcc if gcc else 'cv8, clang, no JIT but the one that makes its code (jitgen, 793), under qemu-arm'
 print('arm-cross-check: %d designs of %d (%s); the reference build/s6-cv8b-32 (the C library)' % (len(pick), len(recs), how), flush=True)
 tot = dict(built=0, alive=0, same=0); sizes = []; known = []
 # Iteration 706: the output as evolve.py compares it (run()'s OUT_LAST) - 'Redefining: X' differs with the kernel (cell

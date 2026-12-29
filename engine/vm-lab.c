@@ -1578,6 +1578,9 @@ static cell *jit_lsp; static cell jit_ltos;
  *  native frames and interpreters between dropped; and a sentinel leaves to its own interpreter.  */
 struct jit_lvl { UNS64 rp; void **tb, **jb, **self; struct jit_lvl *up; };
 static struct jit_lvl *jit_lv;          /* the innermost nested interpreter, 0 in the outermost */
+#if defined(__arm__)      /* 793: a function of its own - clang takes __builtin_longjmp for an instruction shorter than it is, and in the interpreter's function a literal fell out of reach (A32) */
+__attribute__((noinline))
+#endif
 static void jit_unwind(UNS64 rp, UNS64 dsp, UNS64 ip) {
     struct jit_lvl *o = jit_lv;
     while (o->up && rp > o->up->rp) o = o->up;      /* the outermost one rp is past: its caller owns rp */

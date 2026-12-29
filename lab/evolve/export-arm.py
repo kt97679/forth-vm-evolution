@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """lab/evolve/export-arm.py OUT DB NAME=ID[,NAME=ID...] [--gcc CC] [--list] - the 32-bit ARM build added to exported designs
 (Iteration 646; the owner: engines without the C library everywhere - designs/ shipped them for x86 only, ARM pointed at
-forth-libc). After lab/evolve/export-designs.py OUT: for each design of the list without the JIT, evolve.py's own build
+forth-libc). After lab/evolve/export-designs.py OUT: for each design of the list without the JIT, or with the one that
+makes its code (jitgen, on ARM since Iteration 793), evolve.py's own build
 at 4-byte cells for ARMv7 without the C library (engine/rt-linux-armv7.c, Iteration 570), as the lab built what the Tegra
 measured - every command recorded (as export-designs.py), the compile command's inputs copied into OUT/NAME/srcarm/, and
 the rule written into OUT/NAME/Makefile as `forth-arm`, its compiler $(CCARM):
@@ -52,22 +53,22 @@ E.sh = sh
 sha = lambda p: hashlib.sha256(open(p, 'rb').read()).hexdigest()
 CROSS = ' '.join(E.ARM_CROSS_CC)
 def lab_class(d):
-    """(clang, jit) as the lab's x86-64 export made the design: its Makefile's `CC =`, src/jit.c in its SRC (Iteration 652)."""
+    """(clang, 'jit' the stencils, 'jitgen' or '') as the lab's x86-64 export made the design: its Makefile's `CC =`, src/jit.c in its SRC (Iteration 652)."""
     t = open(os.path.join(d, 'Makefile')).read(); m = re.search(r'^CC = (\S+)', t, re.M)
     if not m: sys.exit('export-arm: %s - no `CC =` in its Makefile' % d)
-    return m.group(1) == 'clang', bool(re.search(r'^SRC = .*\bsrc/jit(gen)?\.c\b', t, re.M))
+    return m.group(1) == 'clang', (re.search(r'^SRC = .*\bsrc/(jit(?:gen)?)\.c\b', t, re.M) or [0, ''])[1]
 made, bad = [], 0
 for name, i in PAIRS:
     d = os.path.join(OUT, name); sd = os.path.join(d, 'srcarm')
     if not os.path.exists(os.path.join(d, 'Makefile')): sys.exit('export-arm: %s - export-designs.py first' % d)
     clang, jit = lab_class(d)
     if not NATIVE and i in R:                         # on x86-64 express() is the lab's: the export must say the same
-        g = E.canon(R[i]['genome'])
-        if (clang, jit) != (E.CC(g) == 'clang', bool(E.express(g).get('jit'))):
+        g = E.canon(R[i]['genome']); E.ARM32, was = False, E.ARM32; e = E.express(g); E.ARM32 = was      # 793: as x86-64 has it
+        if (clang, jit) != (E.CC(g) == 'clang', 'jitgen' if e.get('jitgen') else 'jit' if e.get('jit') else ''):
             sys.exit('export-arm: %s (%s) - its Makefile and express() disagree on clang or the JIT' % (name, i))
-    take = not jit and clang == (not gcc and not NATIVE)   # the JIT is x86 code; each design its host's run
+    take = jit != 'jit' and clang == (not gcc and not NATIVE)   # the stencils are x86's; each design its host's run
     if LIST:
-        print('%s (%s): %s, %s - %s' % (name, i, 'clang' if clang else 'GCC', 'the JIT' if jit else 'no JIT',
+        print('%s (%s): %s, %s - %s' % (name, i, 'clang' if clang else 'GCC', {'jit': 'the JIT of stencils', 'jitgen': 'the JIT', '': 'no JIT'}[jit],
               'taken here' if take else 'not this host\'s'), flush=True); continue
     if not take: continue
     if i not in R: sys.exit('export-arm: %s not in %s' % (i, DB))
@@ -105,6 +106,15 @@ for name, i in PAIRS:
     # runs the shipped image below (chain D's rage check stopped here on designs/ - results/followup-roles-seed96-jitband.md)
     selfbuilt = re.search(r'^selfhost32:', open(os.path.join(d, 'Makefile')).read(), re.M) is not None
     if not selfbuilt and sha(img) != sha(os.path.join(d, 'image32.img')): sys.exit('export-arm: %s - the ARM image is not image32.img' % i)
+    # Iteration 793: a JIT engine holds its image's layout (vm-jit-ops.h's JIT_NWENDS, jit_wends and JIT_W_ lines). The shipped image is
+    # self-built, so srcarm/ takes the 4-byte x86 engine's file, which has that image's lines; the two may differ in nothing else.
+    # The check below builds with the lab's lines first - the lab's bytes - then with these, and runs the shipped image
+    labmap, jo, j32 = None, os.path.join(sd, 'vm-jit-ops.h'), os.path.join(d, 'src32', 'vm-jit-ops.h')
+    if selfbuilt and jit and os.path.exists(jo):
+        rest = lambda t: [l for l in t.split('\n') if not re.match(r'#define JIT_(NWENDS|W_\w+) |static const unsigned \w+ jit_wends\[', l)]
+        labmap, new = open(jo).read(), open(j32).read()
+        if rest(labmap) != rest(new): sys.exit('export-arm: %s - src32/vm-jit-ops.h differs from the ARM build\'s beyond the image\'s layout' % i)
+        open(jo, 'w').write(new)
     mk = open(os.path.join(d, 'Makefile')).read().split('\n')
     mk = [l for l in mk if not l.startswith(('CCARM = ', 'SRCARM = ', 'forth-arm:', '\t$(CCARM)', '# `make forth-arm`'))]
     mk = [l for j, l in enumerate(mk) if not (l == '' and j and mk[j - 1] == '')]   # 652: its blank line once - again idempotent
@@ -120,24 +130,27 @@ for name, i in PAIRS:
                  + ' Run: ./forth-arm image32.img']
     mk = [l.replace('rm -f forth forth32 forth-libc', 'rm -f forth forth32 forth-arm forth-libc') for l in mk]
     open(os.path.join(d, 'Makefile'), 'w').write('\n'.join(mk))
-    made.append((name, i, sha(eng), clang)); size = os.path.getsize(eng); shutil.rmtree(b, ignore_errors=True)
+    made.append((name, i, sha(eng), clang, labmap)); size = os.path.getsize(eng); shutil.rmtree(b, ignore_errors=True)
     print('%s (%s, %s): srcarm %d files, the engine %d bytes%s' % (name, i, 'clang' if clang else 'GCC', len(os.listdir(sd)), size,
           ', image32.img self-built (its identity not asked)' if selfbuilt else ''), flush=True)
 if LIST: sys.exit(0)                                    # 653: before the check's directory, none left behind
 T = tempfile.mkdtemp(prefix='export-arm-check-')
 shutil.copy(os.path.join(E.ROOT, 'tools', 'elf_tight.py'), os.path.join(T, 'elf_tight.py'))
-for name, i, esha, clang in made:
+for name, i, esha, clang, labmap in made:
     dd = os.path.join(T, name); shutil.copytree(os.path.join(OUT, name), dd)
-    r = subprocess.run(['make', '-s', '-C', dd, 'forth-arm'] + (['CCARM=' + gcc] if gcc else []), capture_output=True, text=True)
-    p = os.path.join(dd, 'forth-arm')
+    p = os.path.join(dd, 'forth-arm'); jo = os.path.join(dd, 'srcarm', 'vm-jit-ops.h')
+    make = lambda: subprocess.run(['make', '-s', '-C', dd, 'forth-arm'] + (['CCARM=' + gcc] if gcc else []), capture_output=True, text=True)
+    if labmap is not None: ours = open(jo).read(); open(jo, 'w').write(labmap)
+    r = make()
     if r.returncode == 0 and os.path.exists(p): subprocess.run(['python3', os.path.join(T, 'elf_tight.py'), p, p + '.tight'], check=True)
     same = r.returncode == 0 and os.path.exists(p + '.tight') and sha(p + '.tight') == esha
     run = None
+    if labmap is not None and r.returncode == 0: open(jo, 'w').write(ours); os.remove(p); r = make()    # 793: with the shipped image's layout
     if r.returncode == 0:
         o = subprocess.run(([] if NATIVE else ['qemu-arm']) + [p, os.path.join(dd, 'image32.img')], input=b': SQ DUP * ; 7 SQ . BYE\n',
                            capture_output=True, timeout=60)
         run = b'49' in o.stdout
-    print('  %s forth-arm: %s, %s' % (name, 'the lab\'s bytes' if same else 'DIFFERS - %s' % (r.stderr.strip()[-160:] or 'other bytes'),
+    print('  %s forth-arm: %s, %s' % (name, 'the lab\'s bytes' + (' with the lab\'s layout lines' if labmap is not None else '') if same else 'DIFFERS - %s' % (r.stderr.strip()[-160:] or 'other bytes'),
           'runs (7 SQ . -> 49)' if run else 'does NOT run'), flush=True)
     bad += not (same and run)
 shutil.rmtree(T, ignore_errors=True)

@@ -616,9 +616,17 @@ def jit_on(g):
     """Iteration 80 (JIT.md): the lazy JIT - colon words compiled at run time
     translated to native code on their first call (engine/jit.c, SPN's
     stencils). Phase 1: the two-bit tag, byte headers, the cached top of
-    stack, one state, no tail calls; x86-64."""
+    stack, one state, no tail calls; x86-64. Iteration 793: 32-bit ARM too, where the JIT makes its code
+    (jitgen: engine/jitgen-arm.h) - the stencils were never ported, a design with them is built there without a JIT."""
     return (g['enc'] == 'cv8' and bool(g.get('jit')) and bool(g.get('tag2')) and bool(g['bytehdr'])
-            and bool(g['tos']) and not g.get('msc') and not g.get('tail') and os.uname().machine == 'x86_64')
+            and bool(g['tos']) and not g.get('msc') and not g.get('tail')
+            and (bool(g.get('jitgen')) if arm_target() else os.uname().machine == 'x86_64'))
+def arm_target():
+    """Iteration 793: what is built here runs on 32-bit ARM - an ARM host, export-arm.py's stand-in for one, or the cross build."""
+    return os.uname().machine.startswith('arm') or bool(globals().get('ARM32')) or os.environ.get('EVOLVE_TARGET') == 'armv7'
+def no_arm_jit(e):
+    """Iteration 793: an expressed design whose JIT ARM has not: the copied stencils. One with jitgen is itself there."""
+    return bool(e.get('jit')) and not e.get('jitgen')
 def t2wide_on(g):
     """Iteration 95: the tag without its 3-byte call - 0x80-0xBF 64 more one-byte
     codes (127), calls of 2 bytes (16 KB) and 4 (1 GB). Not yet for multi-state

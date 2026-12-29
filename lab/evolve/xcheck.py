@@ -185,7 +185,8 @@ if '--sample' in ARGS:
         # prebuilt sample (--bundle) is built here, where clang builds 32-bit engines too (Iteration 336) - so
         # clang's designs are taken: with them out, dream's 32-bit check of seed 59's front had 6 eligible of 171.
         # Iteration 461: the JIT builds at 32-bit x86 now - a prebuilt sample (--bundle, built here with -m32) keeps the
-        # designs with it; a host that builds itself at 4-byte cells (the Tegra, 32-bit ARM) has no JIT, so takes none.
+        # designs with it; a host that builds itself at 4-byte cells (the Tegra, 32-bit ARM) had no JIT, so took none.
+        # Iteration 793: the JIT that makes its code (jitgen) runs on ARM: those designs are taken, as themselves.
         os.environ.setdefault('EVOLVE_CC', 'gcc -m32'); os.environ['EVOLVE_CELL'] = '4'; nojit = nojit or not bundle or arm; gcc = gcc or not bundle
     if len(ARGS) != 1: sys.exit(__doc__)
     out = ARGS[0]
@@ -204,11 +205,12 @@ if '--sample' in ARGS:
     for l in L:
         if (l.startswith('{"') and '"genome": {' in l):
             r = json.loads(l); gen[r['id']] = r['genome']
+    jitless = lambda e: e.get('jit') and (E.no_arm_jit(e) or not (arm or E.arm_target()))      # 793: a design the JIT keeps out of this sample
     ok = []
     for i, (sp, tot) in rows.items():
         if i not in gen: continue
         e = E.express(E.canon(gen[i]))
-        if nojit and e.get('jit'): continue
+        if nojit and jitless(e): continue
         if gcc and (e.get('compiler') or e.get('tailpn')): continue
         ok.append((i, sp, tot, e))
     pick = []; built = {}; armb = {}
@@ -238,7 +240,7 @@ if '--sample' in ARGS:
         for x in idsd:                                                   # Iteration 377: a rejected design, from the file itself
             if x['id'] not in byid and (x.get('rejected') or x.get('asked')) and 'genome' in x:   # 430: and one asked for by id
                 e = E.express(E.canon(x['genome'])); gen[x['id']] = x['genome']
-                if not (nojit and e.get('jit')) and not (gcc and (e.get('compiler') or e.get('tailpn'))):
+                if not (nojit and jitless(e)) and not (gcc and (e.get('compiler') or e.get('tailpn'))):
                     byid[x['id']] = (x['id'], x['speed'], x.get('total'), e); (asked if x.get('asked') else rejected).add(x['id'])
         for i in ids:
             if i in byid and good(i): pick.append(byid[i])
@@ -261,7 +263,7 @@ if '--sample' in ARGS:
                     i = r.get('id')
                     if r.get('status') != 'ok' or i in rows or 'genome' not in r or r.get('speed') is None or r['speed'] > span: continue
                     e = E.express(E.canon(r['genome']))
-                    if nojit and e.get('jit'): continue
+                    if nojit and jitless(e): continue
                     if gcc and (e.get('compiler') or e.get('tailpn')): continue
                     gen[i] = r['genome']; pool.append((i, r['speed'], r.get('total', r.get('size')), e))
                 pool.sort(key=lambda x: x[1]); before = len(pick)
@@ -303,10 +305,10 @@ if '--sample' in ARGS:
             r = recs.get(i)
             if not r: print('xcheck: --also %s: in no results file here - left out' % i, flush=True); continue
             e = E.express(E.canon(r['genome'])); gen[i] = r['genome']
-            if arm and e.get('jit'):                                     # 576 (the owner: lose no good design): ARMv7 has no JIT -
+            if arm and jitless(e):                                       # 576 (the owner: lose no good design): ARMv7 has no JIT of stencils (793) -
                 gen[i] = dict(r['genome'], jit=0); e = E.express(E.canon(gen[i])); twin.add(i)   # the design as it builds there
-                print('xcheck: --also %s: its JIT off - ARMv7 has none; measured under its id (final-pick.py marks it)' % i, flush=True)
-            if (nojit and e.get('jit')) or (gcc and (e.get('compiler') or e.get('tailpn'))):
+                print('xcheck: --also %s: its JIT off - ARMv7 has not that one; measured under its id (final-pick.py marks it)' % i, flush=True)
+            if (nojit and jitless(e)) or (gcc and (e.get('compiler') or e.get('tailpn'))):
                 print('xcheck: --also %s: not itself on this host (the JIT or clang) - left out' % i, flush=True); continue
             if not good(i): continue
             pick.append((i, r.get('speed') or 0.0, r.get('total'), e)); asked.add(i)
@@ -378,6 +380,13 @@ try:
 except Exception as ex:
     R['s6_why'] = str(ex)[:300]; save(); print('xcheck: s6 failed - %s' % R['s6_why'], flush=True); sys.exit(1)
 save()
+JREF = []
+def jit_same(eng, img, pw):
+    """Iteration 793: the JIT's comparison tests (tests/jit, engines-check.py's input), whose output must be s6's here: a fault of a real
+    processor - an instruction it lacks, code run before the caches agree - shows in no emulator, and the gates above run little of the JIT."""
+    if not JREF: q = E.sh([E.REF[0], E.REF[1]], cwd=E.REF[2], inp=E.jit_diff_in(), timeout=240, cpu=60); JREF.append((q.returncode, q.stdout))
+    q = E.sh([eng, img], cwd=pw, inp=E.jit_diff_in(), timeout=240, cpu=60)
+    if (q.returncode, q.stdout) != JREF[0]: raise RuntimeError('died: the JIT tests (tests/jit) - not s6\'s output: exit %s, %d bytes for %d' % (q.returncode, len(q.stdout), len(JREF[0][1])))
 for k, x in enumerate(D, 1):
     rec = {'id': x['id'], 'speed': x['speed'], 'total': x.get('total')}
     if x.get('rejected'): rec['rejected'] = True                      # Iteration 377: carried to the report
@@ -396,6 +405,7 @@ for k, x in enumerate(D, 1):
         if shipped: eng, img = os.path.join(pre, x['id'], 'engine'), os.path.join(pre, x['id'], 'image')
         else: eng, img = E.build(g, d)
         pw = E.private_work(d); E.alive(eng, img, pw)
+        if e.get('jit'): jit_same(eng, img, pw)
         m = E.measure(eng, img, pw, WS, rounds)
         ratios = m[0] if isinstance(m, tuple) else m
         rec['ratios'] = {w: ratios[w] for w in WS if w in ratios}

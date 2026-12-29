@@ -141,7 +141,7 @@ is the evolver's development history, phase by phase, then iteration by iteratio
 - `portable-followup.py` - a run's follow-up chain: its best on the union's front beside the designs found before, its list and its NEXT-RUN and REMOTES lines sized from measured rates (604); --before, --holders, --also, --rest, --jit, past-a-bar designs; a JIT run's rest by --seed --k 0 (631).
 - `export-designs.py` - designs exported so `make` builds them: each one's real source (the compiler's own -MM), a Makefile, the image shipped; checked byte for byte against the lab's build in a fresh directory (Iteration 608).
 - `export-genes.py` - each design's genes as Forth for forth/cross-cv8.4 (designs/NAME/genes.4 and genes32.4, stages/s6-genes.4): what evolve.py's build() hands the translator, and the engine's flags; run after export-designs.py. Iterations 669, 671.
-- `export-arm.py` - after export-designs.py: `make forth-arm` (32-bit ARM, no C library) for the JIT-free designs, each design's class from its exported Makefile (652); checked byte for byte and run (qemu-arm, or on the Tegra: tools/rage-designs-check.sh); --list the choice only. Iteration 646.
+- `export-arm.py` - after export-designs.py: `make forth-arm` (32-bit ARM, no C library) for the designs without a JIT or with the one that makes its code (793), each design's class from its exported Makefile (652); checked byte for byte and run (qemu-arm, or on the Tegra: tools/rage-designs-check.sh); --list the choice only. Iteration 646.
 - `rage-designs.py` - a chain's laptop step (NEXT-RUN `experiment rage-designs.py`): tools/rage-check.sh with RAGECHECK_CMD='sh tools/rage-designs-check.sh' - designs/' forth-arm built and run on the Tegra itself, its GCC designs' bytes. Iteration 647.
 - `repeat-fits.sh` - whether one more session of a repeated experiment ends by the chain's deadline - the remote lines' last (Iteration 591, chain D): next-run.sh's then_next asks it; REMOTES' --sessions K is the hosts' side.
 - `outbuf-check.py` - outbuf-check.py [ID] - does output buffering break anything? (Iteration 207)
@@ -165,7 +165,7 @@ is the evolver's development history, phase by phase, then iteration by iteratio
 - `test-jail.py` - test-jail.py - prove that an engine the evolver runs cannot fork
 - `truefronts.py` - every run's true front recomputed from its records (Iteration 547; GOALS.md: the article's figures on the true fronts): a chain's experiment step that reads every archived run's database and measures nothing.
 - `vm-run.sh` - lab/evolve/vm-run.sh SEED [REQ] - a run on the development VM (Iteration 79)
-- `xcheck.py` - the front measured on another machine: --sample picks designs on the laptop, the host's run builds, checks and measures them against s6 there, --report compares the rankings (Iteration 307); --arm, the Tegra's clang designs cross-built (570); --also @FILE (573).
+- `xcheck.py` - the front measured on another machine: --sample picks designs on the laptop, the host's run builds, checks and measures them against s6 there, --report compares the rankings (Iteration 307); --arm, the Tegra's clang designs cross-built (570); --also @FILE (573); on the host a design with a JIT must give s6's output on the JIT's tests too (793).
 - `NEXT-RUN` - what the laptop runs next, with every past choice as a comment
 - `hotsites-v1.json`, `tag2-rank-v1.json`, `hotwords-v1.json` - the reference profiles the converter reads (hotinl, the tag's ranking, factor)
 
