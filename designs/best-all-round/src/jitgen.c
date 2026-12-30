@@ -69,8 +69,14 @@ static const UNS8 jit_esc[256] = {
 #elif defined(__i386__)
 #define ENTER __attribute__((regparm(3)))
 #endif
+#if defined(__arm__)
+#define HELPER ASMREF
+ASMREF UNS8 g_code[JIT_MEM] __attribute__((aligned(4096)));
+#define jit_mem g_code
+#else
 #define HELPER ASMREF __attribute__((force_align_arg_pointer)) ENTER      /* called from native code */
 ASMREF unsigned char *jit_mem;
+#endif
 static uint32_t jit_used = JIT_START;     /* offsets 0 and 1 mean: not native; 8 is the sentinel's */
 static UNS8 jit_sentinel[5];
 ASMREF ucell jit_rp;                      /* the return stack where C and native code meet */
@@ -99,6 +105,9 @@ struct g_op { uint32_t at, nat; unsigned short l; signed char d; UNS8 rf; UNS64 
 static struct g_op g_ops[JIT_OPROOM], *g_o = g_ops;      /* g_o: the word's own */
 static int g_i, g_dead;
 /* ---- the code maker ---- */
+#if defined(__arm__)
+#include "jitgen-arm.h"
+#else
 #if defined(__x86_64__)
 #define X64 1
 enum { AX, CX, DX, SPR, XSP, RPR, TOS, DI, R8, R9, R10, R11, IX };
@@ -396,6 +405,7 @@ static int jit_init(void) {                           /* the code within a call'
 #define G_WAIT(x) (x)
 #define G_LAND()
 #define G_CLEAN(depth)
+#endif
 #define g_in(f, sp, tos) g_enter(sp, tos, jit_mem + (f))
 static int jit_call(uint32_t f, cell *sp, cell tos, spn_st *r) {
     void *tb[5]; void **prev = jit_tb; jit_tb = tb;
@@ -535,7 +545,24 @@ static int g_tail(int k, int n, const struct g_op *o) {   /* is EXIT all that co
     }
     return 0;
 }
+#if defined(__arm__)
+/* the word's first instruction, where it calls and comes back: the return address on the stack */
+static void g_entry(const struct g_op *o, int n) {
+    int i, j;
+    g_leaf = 1;
+    for (i = 0; i < n; i++) {
+        if (o[i].l == O_LIT) continue;
+        if (o[i].l >= O_NAT) { if (!g_tail(i + 1, n, o)) g_leaf = 0; continue; }
+        for (j = 0; j < jit_ops[o[i].l].n; j++) switch (jit_ops[o[i].l].st[j]) { case S_UMMOD: case S_FILL: case S_EXECUTE: case S_CALLX: g_leaf = 0; }
+    }
+    if (!g_leaf) lay(0xE52DE004u);
+    G_LAND();
+}
+static int g_out(int t) { return IS1(g_o[t].l, S_EXIT); }
+#define G_ENTRY(o, n) g_entry(o, n)
+#else
 #define G_ENTRY(o, n)
+#endif
 #define PSEUDO 0xFFFFFFFFu           /* where an operation is that the bytecode has not: no branch lands on it */
 static void g_new(struct g_op *p, UNS64 at, int l, UNS64 x) { p->at = (uint32_t)at; p->nat = 0; p->x = x; p->l = (unsigned short)l; p->d = 0; p->rf = 0; }
 static uint32_t jit_body(UNS64 w, UNS64 a, UNS64 end, int depth) {

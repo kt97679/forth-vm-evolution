@@ -23,6 +23,7 @@ static long sysc_i386(long n)
     switch (n) {
     case 39: return 20;   case 57: return 2;    case 33: return 63;   case 80: return 12;
 #if defined(__arm__)
+    case 231: return 248;                       /* exit_group: ARM's is not i386's */
 #else
     case 231: return 252;
 #endif
@@ -38,6 +39,9 @@ static long sysc_i386(long n)
 #endif
 #include <unistd.h>
 #include <sys/mman.h>
+#ifndef MAP_32BIT
+#define MAP_32BIT 0      /* Iteration 329: x86's alone - on a 32-bit ARM host every address is below 4 GB anyway */
+#endif
 #include <pwd.h>
 #include <sys/resource.h>
 #include <fcntl.h>
@@ -96,7 +100,11 @@ static char **g_argv;
  *  per-handler call path (SHAREDCALL=0) were retired with s4, frozen (Iteration 592).  */
 /*  Measured in guest instructions (tools/lab/xarch, qemu): -3.6% on
  *  AArch64, -4.2% on RISC-V 64, +/-0.3% on x86, but +3.0% on ARMv7.  */
+#if defined(__arm__) && !defined(__aarch64__)
+#define SIGNTEST 0
+#else
 #define SIGNTEST 1
+#endif
 #define VMPUSH PUSH
 #define UNS8 unsigned char /* byte access; width-independent */
 
@@ -975,6 +983,9 @@ static cell *jit_lsp; static cell jit_ltos;
  *  native frames and interpreters between dropped; and a sentinel leaves to its own interpreter.  */
 struct jit_lvl { UNS64 rp; void **tb, **jb, **self; struct jit_lvl *up; };
 static struct jit_lvl *jit_lv;          /* the innermost nested interpreter, 0 in the outermost */
+#if defined(__arm__)      /* 793: a function of its own - clang takes __builtin_longjmp for an instruction shorter than it is, and in the interpreter's function a literal fell out of reach (A32) */
+__attribute__((noinline))
+#endif
 static void jit_unwind(UNS64 rp, UNS64 dsp, UNS64 ip) {
     struct jit_lvl *o = jit_lv;
     while (o->up && rp > o->up->rp) o = o->up;      /* the outermost one rp is past: its caller owns rp */

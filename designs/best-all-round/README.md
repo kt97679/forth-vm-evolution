@@ -1,6 +1,6 @@
 # best-all-round
 
-A Forth system: one of the winning designs of forth-vm-evolution's search (design 9f746f70eb) - an engine in C and
+A Forth system: one of the winning designs of forth-vm-evolution's search (design 03bf0c5ca6) - an engine in C and
 its image, the Forth that runs on it. This directory stands alone: copy it anywhere, build and check it there;
 nothing outside it is read. GPLv2 only (LICENCE.md; the text: COPYING).
 
@@ -13,6 +13,9 @@ nothing outside it is read. GPLv2 only (LICENCE.md; the text: COPYING).
   share one dispatch jump among many instructions and the engine runs up to 1.8 times slower.
 - `make forth-libc` - the same design with the C library (x86 Linux still: its JIT writes x86 code); `./forth-libc
   image.img`.
+- `make forth-arm` - 4-byte cells, 32-bit ARM Linux (ARMv7, hard float), no C library; `./forth-arm image32.img`.
+  Cross-built from any host by clang and lld (`clang --target=arm-linux-gnueabihf -march=armv7-a -mfloat-abi=hard
+  -fuse-ld=lld`).
 - `make tight` - `./forth` exactly as measured: the loaded bytes, no section headers (python3).
 
 ## Check it

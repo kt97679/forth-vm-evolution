@@ -67,6 +67,9 @@ python3 lab/evolve/chain-sessions.py "$O" "$K" > "$O/sessions.log" 2>&1 || die "
 head -n 1 "$O/sessions.log" >> "$S"
 ss=$(ls -d "$K"/s[0-9]* 2>/dev/null | sed 's/.*\/s//' | sort -n)                                # 4.
 [ -n "$ss" ] || die "one session only - $K is flat; final-pick.py on it by hand"
+if ! ls "$K"/s[0-9]*/loadtest.md > /dev/null 2>&1; then     # 796: a host alone was measured (the Tegra's 14 JIT builds) - no pick over three machines
+    cat "$S"; echo "process-followup: DONE as far as it goes - the laptop timed nothing: the readings $K, the list's records $C; judge by the run's own rules"; exit 0
+fi
 also=$(for k in $ss; do [ "$k" = 1 ] || printf -- '--also-session %s/s%s ' "$K" "$k"; done)
 python3 lab/evolve/final-pick.py "$C" "$K"/s1/loadtest.md "$K"/s1/*.out.json $also --json "$O/pick.json" > "$O/pick.out" 2>&1 \
     || die "final-pick.py ($O/pick.out)"

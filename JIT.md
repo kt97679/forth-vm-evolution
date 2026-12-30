@@ -213,5 +213,6 @@ operation, A32 instructions for any ARMv7-A processor; the engine around it in A
   there would miss it: the proof was a build that writes its code to one place and runs it from another, copying across only what it tells the cache about.
 - The code's room is 1 MB of the engine's own .bss, since a branch reaches 32 MB; what is not used takes no memory. Where the system refuses to make it executable, the engine interprets.
 
-Counted under the emulator (instructions run, seven workloads): 0.20 of portable-fastest's, 0.91 without the JIT. A count is not a time; the time on the Tegra is Iteration 793's
-measurement, and until it is in, designs/ ships the JIT for x86 alone. The engine is 26 KB in Thumb-2, 36 in A32, 16 without the JIT. By GCC it is 27 KB and runs the same code.
+Counted under the emulator (instructions run, seven workloads): 0.20 of portable-fastest's, 0.91 without the JIT. On the Tegra (Iteration 796; 5 sessions): **0.060 of s6's time**, for 0.403 without the JIT, 0.321
+for portable-fastest and 0.285 for portable-arm, the fastest there until then. fib, loops and bubble take a tenth or less of their time without the JIT, the applications an eighth, compiling the kernel 0.60, the
+corpus - mostly new definitions run once - 0.86. The engine in A32 is 0.9 % slower than in Thumb-2, loop heads at 16 or 32 bytes change nothing there. designs/best-all-round builds it: `make forth-arm`. The engine is 26 KB in Thumb-2, 36 in A32, 16 without the JIT. By GCC it is 27 KB and runs the same code.

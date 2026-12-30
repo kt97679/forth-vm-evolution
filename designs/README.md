@@ -40,29 +40,32 @@ the same at 4-byte cells; ARMv7: an NVIDIA Tegra), every session pooled. The des
 sessions); the lists: results/followup-seed101-roles.md and results/followup-seed101-roles-arm.md. best-all-round came at
 Iteration 791, with a second JIT: 30 designs, 26 of them with it, on the same machines (8, 10 and 5 sessions; results/followup-seed101-jitgen.md),
 where the designs before it read within 3 % of their figures of 787. Both JIT designs were measured again at
-Iteration 794 (‡). Built by clang 23.1.6 and GCC
+Iteration 794 (‡), and best-all-round with a JIT of its own on the Tegra at 796 (*). Built by clang 23.1.6 and GCC
 16.2.1, s6 as well, so the figures do not compare with the ones here before, which were clang 18's and GCC 13's. Bytes:
 engine, image and the five selection programs' code at 8-byte cells, the engine as measured (`make tight`). Memory: peak
 resident, on the Ryzen.
 
 | `make` target | design | what it wins | x86-64 | x86-32 | ARMv7 | bytes | memory | JIT |
 |---|---|---|---|---|---|---|---|---|
-| `best-all-round` | 9f746f70eb | fastest on x86-64, on x86-32 †, and by the mean of x86-64, x86-32 and ARMv7 | 0.108 ‡ | 0.137 ‡ | 0.388* | 49,777 | 152 KB | yes |
-| `small-jit` | 957e810981 | smallest of the JIT designs | 0.225 ‡ | 0.230 ‡ | 0.576* | 35,708 | 144 KB | yes |
+| `best-all-round` | 03bf0c5ca6 | fastest on x86-64, on x86-32 †, on ARMv7 *, and by the mean of the three | 0.108 ‡ | 0.137 ‡ | 0.060 * | 49,777 | 152 KB | yes |
+| `small-jit` | 957e810981 | smallest of the JIT designs | 0.225 ‡ | 0.230 ‡ | 0.576 * | 35,708 | 144 KB | yes |
 | `portable-fastest` | 98c6caf339 | fastest without the JIT, by the mean | 0.329 | 0.370 | 0.323 | 35,584 | 120 KB | no |
-| `portable-arm` | 59dbf7a693 | fastest on ARMv7 | 0.409 | 0.346 | 0.283 | 47,471 | 116 KB | no |
+| `portable-arm` | 59dbf7a693 | fastest on ARMv7 without the JIT | 0.409 | 0.346 | 0.283 | 47,471 | 116 KB | no |
 | `portable-knee` | 42e774d70e | fast without the JIT; small | 0.374 | 0.366 | 0.350 | 27,085 | 120 KB | no |
-| `portable-small` | ca2115feaa | small, fast on ARMv7 | 0.369 | 0.359 | 0.345 | 27,826 | 116 KB | no |
+| `portable-small` | ca2115feaa | small, fast on ARMv7 without the JIT | 0.369 | 0.359 | 0.345 | 27,826 | 116 KB | no |
 | `least-memory` | 382a9a13a9 | fastest within 8 KB of the least memory § | 0.561 | 0.446 | 0.348 | 26,283 | 108 KB | no |
 | `smallest` | c04bb82761 | smallest; least memory | 1.235 | 1.190 | 1.102 | 21,768 | 100 KB | no |
 
-\* on ARMv7 without its JIT: the JIT generates x86 code, so the JIT designs are for x86 only.
+\* best-all-round's JIT makes ARM code too since Iteration 793 (`srcarm/jitgen-arm.h`; JIT.md), and was measured on the Tegra at 796: 5 sessions of 5
+rounds, 14 designs (results/followup-seed101-jitarm.md), 4.7 times as fast as portable-arm there and 6.7 times as fast as the same design
+without its JIT. Its engine there is in Thumb-2; in A32 it is 0.9 % +/- 0.2 % slower and 9 KB larger, and by the board's own GCC 16 4.3 % +/- 0.5 %
+slower. small-jit runs on ARMv7 without its JIT, which copies x86 code.
 † Until Iteration 791 three designs held these three roles: fastest-x86-64 (8962b09cf1, 0.163 / 0.187), fastest-x86-32 (bbe4ec26a2,
 0.176 / 0.180) and best-all-round (df097ba2e2, 0.162 / 0.186 / 0.389). A JIT that makes its machine code itself, not copying a C
 compiler's (JIT.md; the idea is relf's), took 20-30 % off all three. On x86-32 one design read faster still, a75503fb9e: 1.8 % +/- 0.9 %, in 3 KB
 less; the owner chose one design for the three roles over two.
 ‡ Both JIT designs changed at Iteration 792 and were measured again on the two x86 machines, 8 sessions a width each
-(Iteration 794; results/followup-seed101-jithead.md); they were 0.114 / 0.141 and 0.227 / 0.229. best-all-round, 945a2e06af until then, starts the
+(Iteration 794; results/followup-seed101-jithead.md); they were 0.114 / 0.141 and 0.227 / 0.229. best-all-round, 945a2e06af until then (9f746f70eb at 794: the same x86 engines), starts the
 loops it translates at multiples of 32 bytes now: 3.3 % +/- 0.5 % less time on the Ryzen at 64 bits, no more than 1.6 % either way elsewhere.
 Both take less memory, 308 and 236 KB before. The translator kept 24 KB in its
 stack frame for every word waiting on another, and that compiler touches each page of a frame; now the words share one stack, as long as they need. A
@@ -104,8 +107,8 @@ portable-knee and portable-small have come close together: portable-small is 741
 - `make forth-arm` - 4-byte cells for 32-bit ARM Linux (ARMv7, hard float), without the C library (its own runtime,
   `srcarm/rt-linux-armv7.c`), static - the build the lab measured on the Tegra (`./forth-arm image32.img`). A clang design
   cross-builds from any host with clang and lld; a GCC design builds on the ARM host with its own GCC
-  (`make forth-arm CCARM=arm-linux-gnueabihf-gcc` to cross-build; the Tegra measured GCC 16). The six designs without
-  the JIT; `make arm` from the top builds them all. All six build it in Thumb-2 (`-mthumb`). Against the same design in A32 on
+  (`make forth-arm CCARM=arm-linux-gnueabihf-gcc` to cross-build; the Tegra measured GCC 16), and `CCARM=cc` builds clang's designs there too. All
+  but small-jit; `make arm` from the top builds them all, in Thumb-2 (`-mthumb`). Against the same design in A32 on
   the Tegra portable-knee takes 0.952 of the time, and the five of November took 0.951-0.997; clang's engines are 24-32 % smaller:
   18,408 to 12,832 bytes for portable-fastest, 12,820 to 8,724 for portable-knee, 13,320 to 9,048 for portable-small, 5,710 to 4,326
   for smallest.
@@ -125,11 +128,11 @@ portable-knee and portable-small have come close together: portable-small is 741
 
 Warnings about an optimize attribute and an RWX segment are expected. Each engine here is byte for byte the one the
 project measured once tightened, checked when these directories were generated - but for the JIT designs' layout lines
-(`src/vm-jit-ops.h`, `src32/vm-jit-ops.h`: `JIT_NWENDS`, `jit_wends`, `JIT_W_` in best-all-round and small-jit), which describe the self-built images they ship.
+(`vm-jit-ops.h` in `src/`, `src32/` and `srcarm/`: `JIT_NWENDS`, `jit_wends`, `JIT_W_` in best-all-round and small-jit), which describe the self-built images they ship.
 
 ## Where they come from
 
-Generated by `lab/evolve/export-designs.py` from the roles' records (Iterations 787, 791, 792 and 794; Iteration 611's first ten,
+Generated by `lab/evolve/export-designs.py` from the roles' records (Iterations 787, 791, 792, 794 and 796; Iteration 611's first ten,
 each role made again since as the search found better): each design built by the project's own build, the compiler
 asked for the files it really reads, those copied into `src/` (and `src32/`, kept apart only for the JIT designs), the
 compile command written into the Makefile. `record.json` in each directory is the design's genome and the project's
